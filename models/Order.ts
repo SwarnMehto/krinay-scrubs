@@ -526,6 +526,127 @@ const orderSchema = new Schema(
       trim: true,
     },
 
+    activeShippingProvider: {
+      type: String,
+      enum: ["shiprocket", "delhivery", ""],
+      default: "",
+      index: true,
+    },
+
+    delhiveryShipmentRef: {
+      type: String,
+      default: "",
+      trim: true,
+      index: true,
+    },
+
+    delhiveryAwb: {
+      type: String,
+      default: "",
+      trim: true,
+      index: true,
+    },
+
+    delhiveryStatus: {
+      type: String,
+      enum: [
+        "not_started",
+        "processing",
+        "shipment_created",
+        "ready_to_ship",
+        "ready_for_pickup",
+        "picked_up",
+        "in_transit",
+        "out_for_delivery",
+        "delivered",
+        "delivery_failed",
+        "rto_initiated",
+        "rto_delivered",
+        "cancelled",
+      ],
+      default: "not_started",
+      index: true,
+    },
+
+    delhiveryLabelUrl: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    delhiveryLabelStatus: {
+      type: String,
+      enum: ["not_requested", "pending", "available", "failed"],
+      default: "not_requested",
+    },
+
+    delhiveryPickupRequestId: {
+      type: String,
+      default: "",
+      trim: true,
+      index: true,
+    },
+
+    delhiveryPickupStatus: {
+      type: String,
+      enum: ["not_required", "not_requested", "scheduled", "picked_up", "failed"],
+      default: "not_requested",
+    },
+
+    delhiveryTrackingUrl: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    delhiveryLatestScanAt: {
+      type: Date,
+      default: null,
+    },
+
+    delhiveryTrackingHistory: {
+      type: [
+        new Schema(
+          {
+            status: { type: String, default: "" },
+            activity: { type: String, default: "" },
+            location: { type: String, default: "" },
+            scanAt: { type: Date, default: null },
+            source: { type: String, default: "" },
+            eventKey: { type: String, default: "" },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+
+    delhiveryOperationStatus: {
+      type: String,
+      enum: ["idle", "processing", "succeeded", "failed", "unknown_timeout"],
+      default: "idle",
+      index: true,
+    },
+
+    delhiveryOperationLockUntil: {
+      type: Date,
+      default: null,
+      index: true,
+    },
+
+    delhiveryOperationToken: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    delhiveryLastError: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 1000,
+    },
+
     shiprocketTrackingUpdatedAt: {
       type: Date,
       default: null,

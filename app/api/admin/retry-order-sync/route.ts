@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 
 import { connectDatabase } from "@/lib/mongodb";
 import { deductInventoryForOrder } from "@/lib/inventory";
-import { syncOrderToShiprocket } from "@/lib/shiprocket";
 import { safelyNotifyConfirmedOrder } from "@/lib/order-notifications";
 import { awardOrderRewardIfEligible } from "@/lib/rewards";
 import Order from "@/models/Order";
@@ -542,33 +541,14 @@ async function processPaidOrder(
         order.get("shiprocketShipmentId") ?? "",
       ).trim();
 
-      /*
-       * Only sync when IDs are missing.
-       */
-
-      if (
-        !existingOrderId ||
-        !existingShipmentId
-      ) {
-        await syncOrderToShiprocket(order);
-      }
-
-      const freshAfterSync =
-        (await Order.findById(order._id)) ??
-        order;
-
       shiprocketSynced = Boolean(
-        freshAfterSync.get(
-          "shiprocketOrderId",
-        ) &&
-          freshAfterSync.get(
-            "shiprocketShipmentId",
-          ),
+        existingOrderId &&
+          existingShipmentId,
       );
 
       if (!shiprocketSynced) {
         shiprocketError =
-          "Shiprocket sync completed but order/shipment ID missing hai.";
+          "Automatic shipping is disabled. Use the manual Ready to Pickup action.";
       }
     } catch (error) {
       shiprocketError =

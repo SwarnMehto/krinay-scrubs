@@ -10,7 +10,6 @@ import { getAuthenticatedUserOrNull } from "@/lib/auth/account";
 import { safelyNotifyConfirmedOrder } from "@/lib/order-notifications";
 import { calculateShippingCharge } from "@/lib/shipping";
 import { getScrubSizeSurcharge } from "@/lib/size-pricing";
-import { syncOrderToShiprocket } from "@/lib/shiprocket";
 
 import Order from "@/models/Order";
 
@@ -1999,59 +1998,9 @@ export async function POST(
      */
 
     if (isCodOrder) {
-
-      try {
-
-        await syncOrderToShiprocket(
-
-          order,
-
-        );
-
-        shiprocketSynced =
-
-          isShiprocketOrderSynced(
-
-            order,
-
-          );
-
-      } catch (error) {
-
-        shiprocketError =
-
-          error instanceof
-
-            Error
-
-            ? error.message
-
-            : "Shiprocket sync failed.";
-
-        console.error(
-
-          "Shiprocket COD order sync error:",
-
-          error,
-
-        );
-
-        /*
-
-         * Shipping sync fail hone par
-
-         * customer ka COD order cancel
-
-         * nahi hoga.
-
-         */
-
-        shiprocketSynced =
-
-          false;
-
-      }
-
+      shiprocketSynced = false;
+      shiprocketError =
+        "Automatic shipping is disabled. Use the manual Ready to Pickup action.";
     }
 
     /*
@@ -2100,11 +2049,7 @@ export async function POST(
 
           isCodOrder
 
-            ? shiprocketSynced
-
-              ? "COD order created and synced to Shiprocket."
-
-              : "COD order created. Shiprocket sync pending."
+            ? "COD order created. Shipment is awaiting manual Ready to Pickup."
 
             : "Order created. Payment pending.",
 

@@ -8,7 +8,6 @@ import {
 } from "@/lib/inventory";
 import { safelyNotifyConfirmedOrder } from "@/lib/order-notifications";
 import { awardOrderRewardIfEligible } from "@/lib/rewards";
-import { syncOrderToShiprocket } from "@/lib/shiprocket";
 import Order from "@/models/Order";
 
 export const runtime = "nodejs";
@@ -20,25 +19,6 @@ type VerifyPaymentRequest = {
   razorpayPaymentId?: string;
   razorpaySignature?: string;
 };
-
-type ShiprocketSyncResult = {
-  shiprocketSynced: boolean;
-  shiprocketError: string;
-};
-
-/*
- * =========================================================
- * CHECK SHIPROCKET SYNC
- * =========================================================
- */
-function isShiprocketOrderSynced(order: {
-  get: (path: string) => unknown;
-}) {
-  return Boolean(
-    order.get("shiprocketOrderId") &&
-      order.get("shiprocketShipmentId"),
-  );
-}
 
 /*
  * =========================================================
@@ -74,65 +54,6 @@ async function safelyAwardReward(
  * Shiprocket failure must never convert a successfully
  * paid customer order into a failed payment.
  */
-async function safelySyncOrderToShiprocket(
-  order: InstanceType<typeof Order>,
-): Promise<ShiprocketSyncResult> {
-  /*
-   * Already synced:
-   * do not create a duplicate Shiprocket order.
-   */
-  if (
-    isShiprocketOrderSynced(
-      order,
-    )
-  ) {
-    return {
-      shiprocketSynced: true,
-      shiprocketError: "",
-    };
-  }
-
-  try {
-    await syncOrderToShiprocket(
-      order,
-    );
-
-    const synced =
-      isShiprocketOrderSynced(
-        order,
-      );
-
-    if (!synced) {
-      return {
-        shiprocketSynced: false,
-
-        shiprocketError:
-          "Shiprocket returned a response but the order or shipment ID was not saved.",
-      };
-    }
-
-    return {
-      shiprocketSynced: true,
-      shiprocketError: "",
-    };
-  } catch (error) {
-    const shiprocketError =
-      error instanceof Error
-        ? error.message
-        : "Shiprocket sync failed.";
-
-    console.error(
-      "[PAYMENT_VERIFY] Shiprocket prepaid order sync error:",
-      error,
-    );
-
-    return {
-      shiprocketSynced: false,
-      shiprocketError,
-    };
-  }
-}
-
 /*
  * =========================================================
  * ORDER NOTIFICATION
@@ -228,21 +149,8 @@ async function processAlreadyPaidOrder(
   let shiprocketError =
     "";
 
-  if (!inventoryHold) {
-    const shiprocketResult =
-      await safelySyncOrderToShiprocket(
-        order,
-      );
-
-    shiprocketSynced =
-      shiprocketResult.shiprocketSynced;
-
-    shiprocketError =
-      shiprocketResult.shiprocketError;
-  } else {
-    shiprocketError =
-      "Shipment sync paused because inventory requires review.";
-  }
+  shiprocketError =
+    "Automatic shipping is disabled. Use the manual Ready to Pickup action.";
 
   /*
    * Reward is safe to retry because reward helper
@@ -776,13 +684,9 @@ export async function POST(
      * SHIPROCKET
      * =====================================================
      */
-    const {
-      shiprocketSynced,
-      shiprocketError,
-    } =
-      await safelySyncOrderToShiprocket(
-        order,
-      );
+    const shiprocketSynced = false;
+    const shiprocketError =
+      "Automatic shipping is disabled. Use the manual Ready to Pickup action.";
 
     if (!shiprocketSynced) {
       console.error(

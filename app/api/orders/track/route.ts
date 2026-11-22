@@ -750,6 +750,60 @@ export async function POST(
       );
     }
 
+    const delhiveryProvider =
+      order.activeShippingProvider === "delhivery" ||
+      Boolean(order.delhiveryAwb);
+
+    if (delhiveryProvider) {
+      const awb =
+        String(order.delhiveryAwb ?? "").trim();
+      const latestStatus =
+        String(order.delhiveryStatus ?? "not_started").replaceAll("_", " ");
+      const activities =
+        (order.delhiveryTrackingHistory ?? []).map((event) => ({
+          date: event.scanAt?.toISOString?.() ?? "",
+          status: event.status ?? "",
+          activity: event.activity ?? event.status ?? "",
+          location: event.location ?? "",
+        }));
+      const progress = buildProgress({
+        orderStatus: order.orderStatus,
+        currentStatus: latestStatus,
+        awbCode: awb,
+        activities,
+      });
+      const trackingUrl =
+        String(order.delhiveryTrackingUrl ?? "").trim();
+
+      return NextResponse.json({
+        success: true,
+        tracking: {
+          trackingId: order.orderNumber,
+          orderNumber: order.orderNumber,
+          orderStatus: order.orderStatus,
+          statusLabel: statusLabel(latestStatus),
+          rawCourierStatus: latestStatus,
+          paymentStatus: order.paymentStatus,
+          courierName: "Delhivery",
+          awbCode: awb,
+          trackingUrl,
+          estimatedDelivery: "",
+          activities,
+          latestActivity: activities[0] ?? null,
+          progress,
+          shipmentCreated: Boolean(awb),
+          awaitingCourierAssignment: Boolean(order.delhiveryOperationStatus === "processing"),
+          shiprocketSynced: false,
+          liveTrackingAvailable: false,
+          lastSyncedAt: order.delhiveryLatestScanAt?.toISOString?.() ?? "",
+          liveTrackingMessage:
+            awb
+              ? "Delhivery tracking status is awaiting the first verified update."
+              : "Delhivery shipment has not been created.",
+        },
+      });
+    }
+
     let shipmentMeta = {
       awbCode: "",
       courierName: "",

@@ -23,7 +23,10 @@ import {
   type ReactNode,
 } from "react";
 import ProductCard from "@/components/product/ProductCard";
-import { products } from "@/data/products";
+import {
+  getAvailableClassicVNeckProductImage,
+  products,
+} from "@/data/products";
 import {
   communityImages,
   homeCollections,
@@ -133,8 +136,19 @@ const shopByColours = [
   },
 ];
 
+const classicVNeckColours = [
+  { name: "Black", hex: "#000000" },
+  { name: "Navy Blue", hex: "#16375b" },
+  { name: "Purple", hex: "#7e22ce" },
+  { name: "Fuchsia Berry", hex: "#c026d3" },
+  { name: "Steel Grey", hex: "#515866" },
+  { name: "Lavender", hex: "#c4b5fd" },
+];
+
 
 export default function HomePageClient() {
+  const [shopByColourGender, setShopByColourGender] =
+    useState<"Women" | "Men">("Women");
   const scrubProducts = products.filter(
     (product) => product.category !== "Lab Coats",
   );
@@ -269,7 +283,10 @@ const newArrivalScrubs = [
 
       <TrustStrip />
 
-      <ShopByColourSection />
+      <ShopByColourSection
+        gender={shopByColourGender}
+        onGenderChange={setShopByColourGender}
+      />
 
       <CollectionSection />
 
@@ -535,17 +552,47 @@ function TrustStrip() {
   );
 }
 
-function ShopByColourSection() {
+function ShopByColourSection({
+  gender,
+  onGenderChange,
+}: {
+  gender: "Women" | "Men";
+  onGenderChange: (gender: "Women" | "Men") => void;
+}) {
   return (
     <section className="bg-white px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
       <div className="mx-auto max-w-7xl">
         <SectionHeading
           eyebrow="Find your colour"
           title="Shop scrubs by colour"
-          description="Airforce Blue, Royal Blue, Wine, olive and black are available now. Other colours are coming soon."
+          description="Explore scrub colours for women and men. Classic V-Neck shades are available only when that collection has an active product and verified product images."
           href="/shop"
           linkLabel="View All Scrubs"
         />
+
+        <div className="mt-7 flex justify-center">
+          <div
+            aria-label="Choose a scrub collection"
+            className="inline-flex rounded-full border border-[#eadada] bg-[#faf7f2] p-1"
+            role="group"
+          >
+            {(["Women", "Men"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={gender === option}
+                onClick={() => onGenderChange(option)}
+                className={`min-h-11 rounded-full px-5 text-sm font-bold transition ${
+                  gender === option
+                    ? "bg-[#922424] text-white shadow-sm"
+                    : "text-slate-700 hover:text-[#922424]"
+                }`}
+              >
+                {option}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <div className="mt-10 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
           {shopByColours.map((colour) => {
@@ -574,8 +621,8 @@ function ShopByColourSection() {
               return (
                 <div
                   key={colour.name}
-                  aria-disabled="true"
-                  className="group cursor-not-allowed rounded-2xl border border-[#eadada] bg-[#fafafa] p-4 text-center opacity-75"
+                  aria-label={`${colour.label} coming soon`}
+                  className="group rounded-2xl border border-[#eadada] bg-[#fffdfb] p-4 text-center"
                 >
                   {cardContent}
                 </div>
@@ -592,9 +639,111 @@ function ShopByColourSection() {
               </Link>
             );
           })}
+          {classicVNeckColours.map((colour) => {
+            return (
+              <ClassicVNeckColourCard
+                key={`classic-${colour.name}`}
+                colour={colour}
+                gender={gender}
+              />
+            );
+          })}
         </div>
       </div>
     </section>
+  );
+}
+
+function ClassicVNeckColourCard({
+  colour,
+  gender,
+}: {
+  colour: (typeof classicVNeckColours)[number];
+  gender: "Women" | "Men";
+}) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const productImage = getAvailableClassicVNeckProductImage(
+    gender,
+    colour.name,
+  );
+  const availableProduct =
+    productImage && !imageFailed
+      ? productImage
+      : null;
+
+  const isWomensClassicSwatch =
+    gender === "Women" &&
+    availableProduct !== null &&
+    ["Black", "Navy Blue", "Purple"].includes(colour.name);
+
+  const cardContent = isWomensClassicSwatch ? (
+    <>
+      <span
+        aria-hidden="true"
+        className="mx-auto block h-20 w-20 rounded-full border-4 border-white shadow-md ring-1 ring-black/10 transition group-hover:scale-105"
+        style={{ backgroundColor: colour.hex }}
+      />
+      <h3 className="mt-4 text-sm font-black text-black">
+        {colour.name}
+      </h3>
+      <p className="mt-1 text-[11px] font-semibold text-slate-500">
+        Classic V-Neck
+      </p>
+    </>
+  ) : (
+    <>
+      <div className="relative aspect-[4/5] overflow-hidden rounded-xl bg-[#faf7f2]">
+        {availableProduct ? (
+          <Image
+            src={availableProduct.image}
+            alt={`${gender} ${colour.name} Classic V-Neck scrubs`}
+            fill
+            sizes="(max-width: 640px) 42vw, (max-width: 1024px) 28vw, 16vw"
+            className="object-cover object-top transition duration-500 group-hover:scale-[1.03]"
+            onError={() => setImageFailed(true)}
+          />
+        ) : (
+          <div className="flex h-full items-center justify-center">
+            <span
+              aria-hidden="true"
+              className="h-20 w-20 rounded-full border-4 border-white shadow-md ring-1 ring-black/10"
+              style={{ backgroundColor: colour.hex }}
+            />
+          </div>
+        )}
+        {!availableProduct && (
+          <span className="absolute right-2 top-2 rounded-full bg-[#922424] px-2.5 py-1.5 text-[9px] font-black uppercase tracking-wide text-white shadow-md">
+            Coming Soon
+          </span>
+        )}
+      </div>
+      <h3 className="mt-3 text-sm font-black text-black">
+        {colour.name}
+      </h3>
+      <p className="mt-1 text-[11px] font-semibold text-slate-500">
+        Classic V-Neck
+      </p>
+    </>
+  );
+
+  if (!availableProduct) {
+    return (
+      <div
+        aria-label={`${colour.name} Classic V-Neck for ${gender}, coming soon`}
+        className="rounded-2xl border border-[#eadada] bg-[#fffdfb] p-4 text-center"
+      >
+        {cardContent}
+      </div>
+    );
+  }
+
+  return (
+    <Link
+      href={`/product/${availableProduct.product.slug}`}
+      className="group rounded-2xl border border-[#eadada] bg-white p-4 text-center transition hover:-translate-y-1 hover:border-[#922424] hover:shadow-lg"
+    >
+      {cardContent}
+    </Link>
   );
 }
 

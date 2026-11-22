@@ -1,4 +1,4 @@
-import type { Product } from "@/types/product";
+import type { Product, ProductGender } from "@/types/product";
 
 const CLASSIC_V_NECK_COLOURS = [
   "Fuchsia Berry",
@@ -3067,6 +3067,44 @@ export const products: Product[] = [
   },
   ...CLASSIC_V_NECK_PRODUCTS,
 ];
+
+export function getAvailableClassicVNeckProductImage(
+  gender: ProductGender,
+  colour: string,
+) {
+  if (gender !== "Men" && gender !== "Women") {
+    return null;
+  }
+
+  const product = products.find(
+    (item) =>
+      item.productType === "scrub" &&
+      item.style === "v-neck" &&
+      item.gender === gender &&
+      item.inStock &&
+      item.stock > 0 &&
+      item.colors.includes(colour),
+  );
+  if (!product) {
+    return null;
+  }
+
+  const colourSlug = colour
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  const imageDirectory =
+    `/images/products/scrubs/classic/${gender.toLowerCase()}/${colourSlug}/`;
+  const gallery = [
+    ...(product.colorImages?.[colour] ?? []),
+    ...(product.images ?? []),
+  ];
+  const image = gallery.find((path) =>
+    path.startsWith(imageDirectory),
+  );
+
+  return image ? { product, image } : null;
+}
 
 /*
  * ===========================================================

@@ -370,6 +370,12 @@ const pricingSchema = new Schema(
       min: 0,
     },
 
+    codCharge: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
     gstIncluded: {
       type: Number,
       required: true,
@@ -385,6 +391,40 @@ const pricingSchema = new Schema(
   {
     _id: false,
   },
+);
+
+const whatsappAttemptSchema = new Schema(
+  {
+    token: { type: String, required: true },
+    startedAt: { type: Date, required: true },
+    completedAt: { type: Date, default: null },
+    status: {
+      type: String,
+      enum: ["sending", "accepted", "failed", "unknown"],
+      required: true,
+    },
+    code: { type: String, default: "" },
+    message: { type: String, default: "" },
+    requestId: { type: String, default: "" },
+  },
+  { _id: false },
+);
+
+const whatsappNotificationSchema = new Schema(
+  {
+    status: {
+      type: String,
+      enum: ["sending", "accepted", "failed", "unknown"],
+    },
+    token: { type: String },
+    startedAt: { type: Date },
+    completedAt: { type: Date },
+    code: { type: String },
+    message: { type: String },
+    requestId: { type: String },
+    attempts: { type: [whatsappAttemptSchema], default: undefined },
+  },
+  { _id: false },
 );
 
 const orderSchema = new Schema(
@@ -662,26 +702,42 @@ const orderSchema = new Schema(
       default: null,
     },
 
+    whatsappNotifications: {
+      admin: { type: whatsappNotificationSchema, default: undefined },
+      customer: { type: whatsappNotificationSchema, default: undefined },
+    },
+
     inventoryDeducted: {
-  type: Boolean,
-  default: false,
-  index: true,
-},
+      type: Boolean,
+      default: false,
+      index: true,
+    },
 
-inventoryDeductedAt: {
-  type: Date,
-  default: null,
-},
+    inventoryDeductedAt: {
+      type: Date,
+      default: null,
+    },
 
-inventoryRestored: {
-  type: Boolean,
-  default: false,
-},
+    inventoryRestored: {
+      type: Boolean,
+      default: false,
+    },
 
-inventoryRestoredAt: {
-  type: Date,
-  default: null,
-},
+    inventoryRestoredAt: {
+      type: Date,
+      default: null,
+    },
+
+    inventoryReservationStatus: {
+      type: String,
+      enum: ["not_required", "reserved", "released"],
+      default: "not_required",
+    },
+
+    inventoryReservationExpiresAt: {
+      type: Date,
+      default: null,
+    },
 
     rewardPointsAwarded: {
       type: Number,

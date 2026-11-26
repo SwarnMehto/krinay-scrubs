@@ -1,5 +1,3 @@
-import crypto from "crypto";
-
 import {
   NextRequest,
   NextResponse,
@@ -8,6 +6,7 @@ import {
 import {
   verifyOtp,
 } from "@/lib/auth/otp";
+import { createVerificationProof } from "@/lib/auth/verification-proof";
 
 export const runtime = "nodejs";
 export const dynamic =
@@ -18,51 +17,6 @@ type RequestBody = {
   otp?: string;
   otpToken?: string;
 };
-
-function createVerificationProof({
-  identity,
-  type,
-}: {
-  identity: string;
-  type: "email" | "phone";
-}) {
-  const secret =
-    process.env.AUTH_OTP_SECRET?.trim();
-
-  if (!secret) {
-    throw new Error(
-      "AUTH_OTP_SECRET missing hai.",
-    );
-  }
-
-  const expiresAt =
-    Date.now() +
-    10 * 60 * 1000;
-
-  const payload =
-    Buffer.from(
-      JSON.stringify({
-        identity,
-        type,
-        expiresAt,
-      }),
-    ).toString(
-      "base64url",
-    );
-
-  const signature =
-    crypto
-      .createHmac(
-        "sha256",
-        secret,
-      )
-      .update(payload)
-      .digest(
-        "base64url",
-      );
-
-  return `${payload}.${signature}`;
-}
 
 export async function POST(
   request: NextRequest,
@@ -120,14 +74,10 @@ export async function POST(
       );
     }
 
-    const verificationProof =
-      createVerificationProof({
-        identity:
-          result.identity.value,
-
-        type:
-          result.identity.type,
-      });
+    const verificationProof = createVerificationProof(
+      result.identity.value,
+      result.identity.type,
+    );
 
     return NextResponse.json({
       success: true,

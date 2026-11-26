@@ -673,7 +673,7 @@ export async function syncOrderToShiprocket(
       0,
 
     transaction_charges:
-      0,
+      Number(order.pricing.codCharge ?? 0),
 
     total_discount:
       Number(

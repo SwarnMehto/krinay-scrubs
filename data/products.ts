@@ -1,6 +1,6 @@
 import type { Product, ProductGender } from "@/types/product";
 
-const CLASSIC_V_NECK_COLOURS = [
+const CLASSIC_V_NECK_MENS_COLOURS = [
   "Fuchsia Berry",
   "Steel Grey",
   "Lavender",
@@ -8,17 +8,47 @@ const CLASSIC_V_NECK_COLOURS = [
   "Purple",
 ] as const;
 
-const CLASSIC_V_NECK_WOMENS_ONLY_COLOURS = ["Black"] as const;
+const CLASSIC_V_NECK_WOMENS_COLOURS = [
+  "Navy Blue",
+  "Purple",
+  "Black",
+  "Steel Grey",
+  "Lavender",
+  "Fuchsia Berry",
+] as const;
 
-const CLASSIC_V_NECK_PLACEHOLDER_IMAGES: Record<
-  "Men" | "Women",
-  string
-> = {
+const CLASSIC_V_NECK_COMING_SOON_VARIANTS = new Set([
+  "Men:Fuchsia Berry",
+  "Men:Steel Grey",
+  "Men:Lavender",
+  "Men:Navy Blue",
+  "Men:Purple",
+  "Women:Fuchsia Berry",
+  "Women:Steel Grey",
+  "Women:Lavender",
+]);
+
+const CLASSIC_V_NECK_PREVIEW_IMAGES: Record<"Men" | "Women", string> = {
   Men: "/images/products/scrubs/men/airforce-blue/01-full-front.jpg",
   Women: "/images/products/scrubs/women/airforce-blue/01-full-front.jpg",
 };
 
 const CLASSIC_V_NECK_IMAGE_GALLERIES: Record<string, string[]> = {
+  "Men:Fuchsia Berry": [
+    "/images/products/scrubs/men/wine/01-full-front.jpg",
+  ],
+  "Men:Steel Grey": [
+    "/images/products/scrubs/men/black/01-full-front.jpg",
+  ],
+  "Men:Lavender": [
+    "/images/products/scrubs/men/airforce-blue/01-full-front.jpg",
+  ],
+  "Men:Navy Blue": [
+    "/images/products/scrubs/men/royal-blue/01-full-front.jpg",
+  ],
+  "Men:Purple": [
+    "/images/products/scrubs/men/olive/01-full-front.jpg",
+  ],
   "Women:Black": [
     "/images/products/scrubs/classic/women/black/front.png",
     "/images/products/scrubs/classic/women/black/back.png",
@@ -46,15 +76,25 @@ const CLASSIC_V_NECK_IMAGE_GALLERIES: Record<string, string[]> = {
     "/images/products/scrubs/classic/women/purple/detail.png",
     "/images/products/scrubs/classic/women/purple/fabric.png",
   ],
+  "Women:Steel Grey": [
+    "/images/products/scrubs/women/black/01-full-front.jpg",
+  ],
+  "Women:Lavender": [
+    "/images/products/scrubs/classic/women/purple/front.png",
+  ],
+  "Women:Fuchsia Berry": [
+    "/images/products/scrubs/women/wine/01-full-front.jpg",
+  ],
 };
 
-const CLASSIC_V_NECK_PRODUCTS: Product[] = (
-  ["Men", "Women"] as const
-).flatMap((gender, genderIndex) => {
+const CLASSIC_V_NECK_GENDERS: ("Men" | "Women")[] = ["Women", "Men"];
+
+const CLASSIC_V_NECK_PRODUCTS: Product[] =
+  CLASSIC_V_NECK_GENDERS.flatMap((gender, genderIndex) => {
   const colours =
     gender === "Women"
-      ? [...CLASSIC_V_NECK_COLOURS, ...CLASSIC_V_NECK_WOMENS_ONLY_COLOURS]
-      : CLASSIC_V_NECK_COLOURS;
+      ? CLASSIC_V_NECK_WOMENS_COLOURS
+      : CLASSIC_V_NECK_MENS_COLOURS;
 
   return colours.map((colour, colourIndex) => {
     const genderSlug = gender === "Men" ? "mens" : "womens";
@@ -64,8 +104,15 @@ const CLASSIC_V_NECK_PRODUCTS: Product[] = (
       .replace(/^-|-$/g, "");
     const images =
       CLASSIC_V_NECK_IMAGE_GALLERIES[`${gender}:${colour}`] ??
-      [CLASSIC_V_NECK_PLACEHOLDER_IMAGES[gender]];
-    const image = images[0];
+      [];
+    const image =
+      images[0] ??
+      CLASSIC_V_NECK_PREVIEW_IMAGES[gender];
+    const productImages = images.length > 0 ? images : [image];
+    const isComingSoon = CLASSIC_V_NECK_COMING_SOON_VARIANTS.has(
+      `${gender}:${colour}`,
+    );
+    const price = isComingSoon ? 999 : 1099;
 
     return {
       id: `classic-v-neck-${genderSlug}-${colourSlug}`,
@@ -75,28 +122,31 @@ const CLASSIC_V_NECK_PRODUCTS: Product[] = (
       gender,
       style: "v-neck",
       productType: "scrub",
-      price: 999,
+      price,
       originalPrice: 1599,
-      setPrice: 999,
+      setPrice: price,
       setOriginalPrice: 1599,
-      discountPercent: 38,
+      discountPercent: isComingSoon ? 38 : 31,
       purchaseOptions: false,
       rating: 0,
       reviewCount: 0,
       colors: [colour],
-      sizes:
-        gender === "Women"
+      sizes: isComingSoon
+        ? gender === "Women"
           ? ["XS", "S", "M", "L", "XL", "XXL"]
-          : ["S", "M", "L", "XL", "XXL"],
-      badge: "New",
+          : ["S", "M", "L", "XL", "XXL"]
+        : gender === "Women"
+          ? ["XS", "S", "M", "L", "XL", "XXL", "XXXL"]
+          : ["S", "M", "L", "XL", "XXL", "XXXL"],
+      badge: isComingSoon ? "Coming Soon" : "New",
       image,
-      images,
+      images: productImages,
       colorImages: {
-        [colour]: images,
+        [colour]: productImages,
       },
-      inStock: true,
+      inStock: !isComingSoon,
       stock: 30,
-      isNewArrival: true,
+      isNewArrival: !isComingSoon,
       isBestseller: false,
       featuredRank: 60 + genderIndex * 5 + colourIndex,
       createdAt: "2026-11-12",
@@ -131,7 +181,7 @@ const CLASSIC_V_NECK_PRODUCTS: Product[] = (
   });
 });
 
-export const products: Product[] = [
+const catalogProducts: Product[] = [
   // =========================================================
   // WOMEN — LIVE — 3 COLOUR CARDS
   // =========================================================
@@ -686,7 +736,7 @@ export const products: Product[] = [
      * FINAL KRINAY SCRUB PRICING
      *
      * MRP ₹2,499
-     * Offer ₹1,699
+     * Offer ₹1,599
      */
     price: 1599,
 
@@ -1019,8 +1069,6 @@ export const products: Product[] = [
       "/images/products/scrubs/men/airforce-blue/03-top-front.jpg",
 
       "/images/products/scrubs/men/airforce-blue/05-top-pocket.jpg",
-
-      "/images/products/scrubs/men/airforce-blue/06-top-neck.jpg",
 
       "/images/products/scrubs/men/airforce-blue/07-bottom-front.jpg",
 
@@ -1495,8 +1543,6 @@ export const products: Product[] = [
       "/images/products/scrubs/men/royal-blue/06-top-neck.jpg",
 
       "/images/products/scrubs/men/royal-blue/07-bottom-front.jpg",
-
-      "/images/products/scrubs/men/royal-blue/09-bottom-pocket.jpg",
 
       "/images/products/scrubs/men/royal-blue/10-fabric-detail.jpg",
     ],
@@ -2327,7 +2373,7 @@ export const products: Product[] = [
       "Coming Soon",
 
     image:
-      "/images/products/scrubs/men/airforce-blue/01-full-front.jpg",
+      "/images/products/scrubs/men/black/MBLK-2.jpg",
 
     inStock: false,
 
@@ -2462,7 +2508,7 @@ export const products: Product[] = [
       "Coming Soon",
 
     image:
-      "/images/products/scrubs/women/airforce-blue/01-full-front.jpg",
+      "/images/products/scrubs/women/wine/01-full-front.jpg",
 
     inStock: false,
 
@@ -2597,7 +2643,7 @@ export const products: Product[] = [
       "Coming Soon",
 
     image:
-      "/images/products/scrubs/women/airforce-blue/01-full-front.jpg",
+      "/images/products/scrubs/women/olive/01-full-front.jpg",
 
     inStock: false,
 
@@ -2730,7 +2776,7 @@ export const products: Product[] = [
       "Coming Soon",
 
     image:
-      "/images/products/scrubs/men/airforce-blue/01-full-front.jpg",
+      "/images/products/scrubs/men/wine/01-full-front.jpg",
 
     inStock: false,
 
@@ -3067,6 +3113,26 @@ export const products: Product[] = [
   },
   ...CLASSIC_V_NECK_PRODUCTS,
 ];
+
+export const products: Product[] = catalogProducts.map((product) => {
+  if (
+    product.productType !== "scrub" ||
+    product.style !== "athletic" ||
+    !product.inStock
+  ) {
+    return product;
+  }
+
+  const withExtendedSize = (sizes: string[] | undefined) =>
+    sizes?.includes("XXXL") ? sizes : [...(sizes ?? []), "XXXL"];
+
+  return {
+    ...product,
+    sizes: withExtendedSize(product.sizes),
+    topSizes: withExtendedSize(product.topSizes),
+    bottomSizes: withExtendedSize(product.bottomSizes),
+  };
+});
 
 export function getAvailableClassicVNeckProductImage(
   gender: ProductGender,

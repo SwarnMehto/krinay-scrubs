@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Heart, Star } from "lucide-react";
 
+import { isProductComingSoon } from "@/lib/product-availability";
 import type { Product } from "@/types/product";
 
 type CollectionProductCardProps = {
@@ -168,6 +169,7 @@ export default function CollectionProductCard({
   const hoverImage =
     product.images?.[1] ??
     product.image;
+  const isComingSoon = isProductComingSoon(product);
 
   /*
    * =========================================================
@@ -270,16 +272,15 @@ export default function CollectionProductCard({
               (max-width: 1024px) 33vw,
               25vw
             "
-            className="
-              object-cover
-              object-top
+            className={`
+              ${isComingSoon ? "object-contain object-center" : "object-cover object-top"}
               opacity-100
               transition-all
               duration-500
               ease-in-out
               group-hover:scale-[1.015]
               group-hover:opacity-0
-            "
+            `}
           />
 
           {/* HOVER IMAGE */}
@@ -295,16 +296,15 @@ export default function CollectionProductCard({
                 (max-width: 1024px) 33vw,
                 25vw
               "
-              className="
-                object-cover
-                object-top
+              className={`
+                ${isComingSoon ? "object-contain object-center" : "object-cover object-top"}
                 opacity-0
                 transition-all
                 duration-500
                 ease-in-out
                 group-hover:scale-100
                 group-hover:opacity-100
-              "
+              `}
             />
           )}
 

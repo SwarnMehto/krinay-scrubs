@@ -169,7 +169,7 @@ export default function Footer() {
 
           <Link
             href="/blog"
-            className="mt-5 inline-flex items-center gap-2 text-sm font-bold text-white/90 transition hover:text-white hover:underline"
+            className="mt-5 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-white/90 transition hover:text-white hover:underline"
           >
             <BookOpen
               size={17}
@@ -223,7 +223,7 @@ export default function Footer() {
                     href={
                       item.href
                     }
-                    className="text-sm text-white/85 transition hover:text-white hover:underline"
+                    className="inline-flex min-h-11 items-center text-sm text-white/85 transition hover:text-white hover:underline"
                   >
                     {
                       item.label
@@ -257,7 +257,7 @@ export default function Footer() {
                     href={
                       item.href
                     }
-                    className="text-sm text-white/85 transition hover:text-white hover:underline"
+                    className="inline-flex min-h-11 items-center text-sm text-white/85 transition hover:text-white hover:underline"
                   >
                     {
                       item.label
@@ -301,7 +301,7 @@ export default function Footer() {
 
             <a
               href="tel:+919599443877"
-              className="flex items-center gap-3 transition hover:text-white"
+              className="flex min-h-11 items-center gap-3 transition hover:text-white"
             >
               <Phone
                 className="shrink-0"
@@ -317,7 +317,7 @@ export default function Footer() {
 
             <a
               href="mailto:contact@krinay.in"
-              className="flex items-center gap-3 transition hover:text-white"
+              className="flex min-h-11 items-center gap-3 transition hover:text-white"
             >
               <Mail
                 className="shrink-0"
@@ -353,7 +353,7 @@ export default function Footer() {
 
             <Link
               href="/blog"
-              className="transition hover:text-white hover:underline"
+              className="inline-flex min-h-11 items-center transition hover:text-white hover:underline"
             >
               Scrub Guide
             </Link>
@@ -367,7 +367,7 @@ export default function Footer() {
                   href={
                     item.href
                   }
-                  className="transition hover:text-white hover:underline"
+                  className="inline-flex min-h-11 items-center transition hover:text-white hover:underline"
                 >
                   {
                     item.label

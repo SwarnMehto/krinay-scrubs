@@ -85,11 +85,18 @@ export async function POST(request: Request) {
     }
 
     await connectDatabase();
-    const order = await Order.findById(orderId);
+    let order = await Order.findById(orderId);
     if (!order) {
       return NextResponse.json(
         { success: false, message: "Order not found." },
         { status: 404 },
+      );
+    }
+
+    if (order.orderStatus === "cancelled") {
+      return NextResponse.json(
+        { success: false, message: "Cancelled orders cannot be shipped." },
+        { status: 409 },
       );
     }
 
@@ -132,12 +139,42 @@ export async function POST(request: Request) {
       );
     }
 
-    order.delhiveryOperationToken =
+    const operationToken =
       crypto.randomBytes(16).toString("hex");
-    order.delhiveryOperationStatus = "processing";
-    order.delhiveryOperationLockUntil =
-      new Date(Date.now() + 2 * 60 * 1000);
-    await order.save();
+    const now = new Date();
+    const claimedOrder =
+      await Order.findOneAndUpdate(
+        {
+          _id: order._id,
+          orderStatus: { $ne: "cancelled" },
+          $or: [
+            { delhiveryOperationLockUntil: null },
+            { delhiveryOperationLockUntil: { $exists: false } },
+            { delhiveryOperationLockUntil: { $lte: now } },
+          ],
+        },
+        {
+          $set: {
+            delhiveryOperationToken: operationToken,
+            delhiveryOperationStatus: "processing",
+            delhiveryOperationLockUntil:
+              new Date(now.getTime() + 2 * 60 * 1000),
+          },
+        },
+        { new: true },
+      );
+
+    if (!claimedOrder) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Order is cancelled or shipment creation is already in progress.",
+        },
+        { status: 409 },
+      );
+    }
+
+    order = claimedOrder;
 
     const delhivery = getDelhiveryConfigurationStatus();
     if (!delhivery.configured) {

@@ -123,11 +123,10 @@ export const navigationSections: NavigationSection[] = [
      * WOMEN COLLECTION CARDS
      *
      * LIVE:
-     * V-Neck Athletic Scrubs
+     * Athletic and available Classic V-Neck Scrubs
      *
      * COMING SOON:
-     * Classic
-     * Jogger
+     * Jogger and Mandarin Collar
      * -----------------------------------------------------
      */
 
@@ -145,16 +144,16 @@ export const navigationSections: NavigationSection[] = [
       },
 
       {
-        name: "Classic Scrubs",
+        name: "Classic V-Neck Scrubs",
 
         href:
-          "/coming-soon?category=Women&type=classic",
+          "/shop?category=Women&style=v-neck",
 
         description:
-          "Classic women’s scrub collection coming soon.",
+          "Shop available women’s Classic V-Neck scrub sets.",
 
         image:
-          "/images/products/scrubs/women/black/01-full-front.jpg",
+          "/images/products/scrubs/classic/women/black/front.png",
       },
 
       {
@@ -171,7 +170,7 @@ export const navigationSections: NavigationSection[] = [
       },
 
       {
-        name: "V-Neck Scrubs",
+        name: "Athletic V-Neck Scrubs",
 
         href:
           "/shop?category=Women&style=athletic",
@@ -196,6 +195,13 @@ export const navigationSections: NavigationSection[] = [
 
         href:
           "/coming-soon?category=Women&type=plus-size",
+      },
+
+      {
+        name: "Mandarin Collar Scrubs — Coming Soon",
+
+        href:
+          "/coming-soon?category=Women&type=mandarin",
       },
 
       {
@@ -275,7 +281,7 @@ export const navigationSections: NavigationSection[] = [
      * MEN COLLECTION CARDS
      *
      * LIVE:
-     * V-Neck Athletic Scrubs
+     * Athletic V-Neck Scrubs
      *
      * COMING SOON:
      * Classic
@@ -298,19 +304,6 @@ export const navigationSections: NavigationSection[] = [
       },
 
       {
-        name: "Classic Scrubs",
-
-        href:
-          "/coming-soon?category=Men&type=classic",
-
-        description:
-          "Classic men’s scrub collection coming soon.",
-
-        image:
-          "/images/products/scrubs/men/black/01-full-front.jpg",
-      },
-
-      {
         name: "Cargo Scrubs",
 
         href:
@@ -324,7 +317,7 @@ export const navigationSections: NavigationSection[] = [
       },
 
       {
-        name: "V-Neck Scrubs",
+        name: "Athletic V-Neck Scrubs",
 
         href:
           "/shop?category=Men&style=athletic",
@@ -349,6 +342,20 @@ export const navigationSections: NavigationSection[] = [
 
         href:
           "/coming-soon?category=Men&type=plus-size",
+      },
+
+      {
+        name: "Mandarin Collar Scrubs — Coming Soon",
+
+        href:
+          "/coming-soon?category=Men&type=mandarin",
+      },
+
+      {
+        name: "Classic V-Neck Scrubs — Coming Soon",
+
+        href:
+          "/coming-soon?category=Men&type=classic",
       },
 
       {

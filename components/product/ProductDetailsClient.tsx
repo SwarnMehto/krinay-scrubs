@@ -5,8 +5,15 @@ import Image from "next/image";
 import Link from "next/link";
 
 import { trackEvent } from "@/lib/fbpixel";
+import { isApronProduct } from "@/lib/is-apron-product";
+import { useInventory } from "@/context/InventoryContext";
+import { getInventoryStock } from "@/lib/inventory-availability";
 import {
-  getScrubSizeSurcharge,
+  COMING_SOON_PURCHASE_MESSAGE,
+  isProductComingSoon,
+} from "@/lib/product-availability";
+import {
+  getProductSizeSurcharge,
   SCRUB_SIZE_SURCHARGE,
 } from "@/lib/size-pricing";
 import {
@@ -287,6 +294,8 @@ export default function ProductDetailsClient({
   relatedProducts,
 
 }: ProductDetailsClientProps) {
+  const isApron = isApronProduct(product.name);
+  const inventoryState = useInventory();
 
   const router = useRouter();
 
@@ -318,7 +327,9 @@ export default function ProductDetailsClient({
     );
 
   const scrubColours: readonly string[] =
-    product.style === "v-neck"
+    product.productType !== "scrub"
+      ? product.colors
+      : product.style === "v-neck"
       ? CLASSIC_V_NECK_COLOUR_ORDER.filter(
           (color) => color !== "Black" || product.gender === "Women",
         )
@@ -661,10 +672,61 @@ scrubColours.includes(requestedColour)
    */
 
   const supportsPurchaseOptions =
-
     product.purchaseOptions ===
-
     true;
+
+  const getScrubStock = (
+    part: "top" | "bottom",
+    size: string,
+  ) =>
+    getInventoryStock(
+      inventoryState.inventory,
+      product.id,
+      selectedColor,
+      part,
+      size,
+    );
+
+  const selectedInventoryQuantities: number[] = [];
+
+  if (
+    purchaseType === "set" ||
+    purchaseType === "top"
+  ) {
+    selectedInventoryQuantities.push(
+      getScrubStock("top", selectedTopSize),
+    );
+  }
+
+  if (
+    purchaseType === "set" ||
+    purchaseType === "bottom"
+  ) {
+    selectedInventoryQuantities.push(
+      getScrubStock("bottom", selectedBottomSize),
+    );
+  }
+
+  const availableQuantity =
+    product.productType === "scrub"
+      ? inventoryState.status === "ready" &&
+        selectedInventoryQuantities.length > 0
+        ? Math.min(...selectedInventoryQuantities)
+        : 0
+      : product.stock;
+
+  const inventoryAvailableForSelection =
+    product.productType !== "scrub" ||
+    (inventoryState.status === "ready" &&
+      Boolean(selectedColor) &&
+      availableQuantity >= quantity);
+
+  const canPurchase =
+    !isProductComingSoon(product) &&
+    product.inStock &&
+    (product.productType === "scrub"
+      ? inventoryAvailableForSelection
+      : product.stock > 0);
 
   /*
 
@@ -713,9 +775,7 @@ scrubColours.includes(requestedColour)
     const normalizedColor = color.trim().toLowerCase();
 
     if (normalizedColor === "royal blue") {
-
       return {
-
         setPrice: 1599,
 
         topPrice: 799,
@@ -906,8 +966,9 @@ scrubColours.includes(requestedColour)
 
   const sizeSurcharge =
     supportsPurchaseOptions
-      ? getScrubSizeSurcharge(
+      ? getProductSizeSurcharge(
           product.productType,
+          product.style,
           purchaseType === "set" || purchaseType === "top"
             ? selectedTopSize
             : undefined,
@@ -915,7 +976,11 @@ scrubColours.includes(requestedColour)
             ? selectedBottomSize
             : undefined,
         )
-      : getScrubSizeSurcharge(product.productType, selectedSize);
+      : getProductSizeSurcharge(
+          product.productType,
+          product.style,
+          selectedSize,
+        );
 
   /*
 
@@ -1182,11 +1247,16 @@ scrubColours.includes(requestedColour)
     () => {
 
       if (
+        isProductComingSoon(product)
+      ) {
+        toast.error(COMING_SOON_PURCHASE_MESSAGE);
+        return false;
+      }
 
+      if (
         !product.inStock ||
-
-        product.stock <= 0
-
+        (product.productType !== "scrub" &&
+          product.stock <= 0)
       ) {
 
         toast.error(
@@ -1311,48 +1381,6 @@ scrubColours.includes(requestedColour)
 
       }
 
-            if (
-
-        supportsPurchaseOptions &&
-
-        selectedColor === "Royal Blue" &&
-
-        (
-
-          (
-
-            (purchaseType === "set" ||
-
-              purchaseType === "top") &&
-
-            selectedTopSize === "XXL"
-
-          ) ||
-
-          (
-
-            (purchaseType === "set" ||
-
-              purchaseType === "bottom") &&
-
-            selectedBottomSize === "XXL"
-
-          )
-
-        )
-
-      ) {
-
-        toast.error(
-
-          "Royal Blue XXL is currently out of stock.",
-
-        );
-
-        return false;
-
-      }
-
       /*
 
        * If Add Embroidery is selected, customization
@@ -1406,11 +1434,9 @@ scrubColours.includes(requestedColour)
       }
 
       if (
-
         quantity >
-
         product.stock
-
+        && product.productType !== "scrub"
       ) {
 
         toast.error(
@@ -1420,7 +1446,28 @@ scrubColours.includes(requestedColour)
         );
 
         return false;
+      }
 
+      if (
+        product.productType === "scrub" &&
+        inventoryState.status !== "ready"
+      ) {
+        toast.error(
+          inventoryState.status === "error"
+            ? "Inventory could not be verified. Please try again."
+            : "Checking live inventory. Please try again shortly.",
+        );
+        return false;
+      }
+
+      if (
+        product.productType === "scrub" &&
+        !inventoryAvailableForSelection
+      ) {
+        toast.error(
+          "The selected colour and size do not have enough stock.",
+        );
+        return false;
       }
 
       return true;
@@ -1799,7 +1846,7 @@ scrubColours.includes(requestedColour)
 
                 sizes="(max-width: 1024px) 100vw, 50vw"
 
-                className="cursor-pointer object-cover object-top"
+                className="cursor-pointer object-contain object-center"
 
               />
 
@@ -1993,11 +2040,16 @@ scrubColours.includes(requestedColour)
 
           <div className="lg:py-3">
 
-            <p className="text-xs font-black uppercase tracking-[0.2em] text-[#922424]">
-
-              {product.category}
-
-            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-xs font-black uppercase tracking-[0.2em] text-[#922424]">
+                {product.category}
+              </p>
+              {isProductComingSoon(product) && (
+                <span className="rounded-full bg-[#922424] px-3 py-1.5 text-[10px] font-black uppercase tracking-wide text-white">
+                  Coming Soon
+                </span>
+              )}
+            </div>
 
             <div className="mt-3 flex items-start gap-2">
 
@@ -2107,19 +2159,19 @@ scrubColours.includes(requestedColour)
 
               )}
 
-              <span className="text-sm font-bold text-emerald-600">
-
-                <Check
-
-                  className="inline"
-
-                  size={16}
-
-                />{" "}
-
-                In Stock
-
-              </span>
+              {isProductComingSoon(product) ? (
+                <span className="text-sm font-bold text-[#922424]">
+                  Coming Soon
+                </span>
+              ) : (
+                <span className="text-sm font-bold text-emerald-600">
+                  <Check
+                    className="inline"
+                    size={16}
+                  />{" "}
+                  In Stock
+                </span>
+              )}
 
             </div>
 
@@ -2198,7 +2250,7 @@ scrubColours.includes(requestedColour)
 
             </p>
 
-            <div className="mt-8">
+            {!isApron && <div className="mt-8">
 
               <div className="flex justify-between">
 
@@ -2300,8 +2352,7 @@ scrubColours.includes(requestedColour)
 
               </div>
 
-            </div>
-
+            </div>}
             {supportsPurchaseOptions ? (
 
               <>
@@ -2545,9 +2596,12 @@ scrubColours.includes(requestedColour)
                     }
 
                     onSelect={
-
                       setSelectedTopSize
-
+                    }
+                    isOutOfStock={(size) =>
+                      product.productType === "scrub" &&
+                      (inventoryState.status !== "ready" ||
+                        getScrubStock("top", size) < quantity)
                     }
 
                     onGuide={() =>
@@ -2591,9 +2645,12 @@ scrubColours.includes(requestedColour)
                     }
 
                     onSelect={
-
                       setSelectedBottomSize
-
+                    }
+                    isOutOfStock={(size) =>
+                      product.productType === "scrub" &&
+                      (inventoryState.status !== "ready" ||
+                        getScrubStock("bottom", size) < quantity)
                     }
 
                     onGuide={() =>
@@ -2651,8 +2708,9 @@ scrubColours.includes(requestedColour)
             )}
             {product.productType === "scrub" && (
               <p className="mt-3 text-sm font-semibold text-slate-600">
-                XXL &amp; Above: +₹
-                {SCRUB_SIZE_SURCHARGE.toLocaleString("en-IN")}
+                {product.style === "v-neck" || product.style === "classic"
+                  ? "XXL & XXXL: ₹1,199"
+                  : `XXL & Above: +₹${SCRUB_SIZE_SURCHARGE.toLocaleString("en-IN")}`}
               </p>
             )}
                 {(product.productType === "scrub" || product.productType === "lab-coat") && (
@@ -2960,12 +3018,8 @@ scrubColours.includes(requestedColour)
                       increaseQuantity
 
                     }
-
                     disabled={
-
-                      quantity >=
-
-                      product.stock
+                      quantity >= availableQuantity
 
                     }
 
@@ -2989,13 +3043,14 @@ scrubColours.includes(requestedColour)
 
                 <span className="text-xs text-slate-500">
 
-                  {
-
-                    product.stock
-
-                  }{" "}
-
-                  available
+                  {isProductComingSoon(product)
+                    ? "Coming Soon"
+                    : product.productType === "scrub" &&
+                  inventoryState.status !== "ready"
+                    ? inventoryState.status === "error"
+                      ? "Stock unavailable"
+                      : "Checking stock"
+                    : `${availableQuantity} available`}
 
                 </span>
 
@@ -3005,59 +3060,76 @@ scrubColours.includes(requestedColour)
 
             <div className="mt-8 grid gap-3 sm:grid-cols-3">
 
-              <button
+              {isProductComingSoon(product) ? (
+                <div className="sm:col-span-3">
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full cursor-not-allowed rounded-full bg-[#922424] px-5 py-4 text-sm font-black text-white opacity-80"
+                  >
+                    Coming Soon
+                  </button>
+                  <p
+                    role="status"
+                    className="mt-3 text-center text-sm font-medium text-[#922424]"
+                  >
+                    {COMING_SOON_PURCHASE_MESSAGE}
+                  </p>
+                </div>
+              ) : (
+                <>
 
-                type="button"
+                  <button
 
-                onClick={
+                    type="button"
 
-                  handleAddToCart
+                    onClick={
 
-                }
+                      handleAddToCart
 
-                disabled={
+                    }
 
-                  !product.inStock
+                    disabled={
+                      !canPurchase
+                    }
 
-                }
+                    className="flex items-center justify-center gap-2 rounded-full bg-[#922424] px-5 py-4 text-sm font-black text-white disabled:bg-slate-300"
 
-                className="flex items-center justify-center gap-2 rounded-full bg-[#922424] px-5 py-4 text-sm font-black text-white disabled:bg-slate-300"
+                  >
 
-              >
+                    <ShoppingBag
 
-                <ShoppingBag
+                      size={18}
 
-                  size={18}
+                    />
 
-                />
+                    Add to Cart
 
-                Add to Cart
+                  </button>
 
-              </button>
+                  <button
 
-              <button
+                    type="button"
 
-                type="button"
+                    onClick={
 
-                onClick={
+                      handleBuyNow
 
-                  handleBuyNow
+                    }
 
-                }
+                    disabled={
+                      !canPurchase
+                    }
 
-                disabled={
+                    className="rounded-full border-2 border-[#922424] px-5 py-4 text-sm font-black text-[#922424]"
 
-                  !product.inStock
+                  >
 
-                }
+                    Buy Now
 
-                className="rounded-full border-2 border-[#922424] px-5 py-4 text-sm font-black text-[#922424]"
-
-              >
-
-                Buy Now
-
-              </button>
+                  </button>
+                </>
+              )}
 
               {user ? (
 

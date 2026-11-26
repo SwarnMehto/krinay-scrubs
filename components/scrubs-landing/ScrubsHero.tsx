@@ -4,9 +4,6 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
-  Menu,
-  Search,
-  ShoppingBag,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -25,17 +22,6 @@ type ScrubsHeroProps = {
   fallbackImage?: string;
 };
 
-const navigationLinks = [
-  { label: "Home", href: "/" },
-  { label: "Women", href: "/category/women" },
-  { label: "Men", href: "/category/men" },
-  { label: "Lab Coats", href: "/category/lab-coats" },
-  { label: "Group Orders", href: "/bulk-order" },
-  { label: "About", href: "/about" },
-  { label: "FAQ", href: "#faqs" },
-  { label: "Contact", href: "/contact" },
-];
-
 const colourSwatches: Record<string, string> = {
   "Royal Blue": "#2563eb",
   "Airforce Blue": "#5f7898",
@@ -43,81 +29,6 @@ const colourSwatches: Record<string, string> = {
   Wine: "#881337",
   "Mediterranean Olive": "#657153",
 };
-
-function LandingNavigation() {
-  return (
-    <header className={styles.navShell}>
-      <nav className={styles.navBar} aria-label="Krinay scrubs">
-        <Link href="/" className={styles.logoLink} aria-label="Krinay home">
-          <Image
-            src="/images/logo.png"
-            alt="Krinay"
-            width={52}
-            height={52}
-            priority
-            className={styles.logo}
-          />
-        </Link>
-
-        <div className={styles.desktopLinks}>
-          {navigationLinks.map((item) => (
-            <Link key={item.label} href={item.href} className={styles.navLink}>
-              {item.label}
-            </Link>
-          ))}
-        </div>
-
-        <div className={styles.navActions}>
-          <details className={styles.searchMenu}>
-            <summary aria-label="Search products" title="Search products">
-              <Search size={19} aria-hidden="true" />
-            </summary>
-            <form action="/shop" method="get" className={styles.searchPanel}>
-              <label htmlFor="scrubs-nav-search">Search Krinay products</label>
-              <div>
-                <input
-                  id="scrubs-nav-search"
-                  name="search"
-                  type="search"
-                  placeholder="Search scrubs..."
-                />
-                <button type="submit" aria-label="Submit product search">
-                  <Search size={18} aria-hidden="true" />
-                </button>
-              </div>
-            </form>
-          </details>
-
-          <Link
-            href="/cart"
-            className={styles.iconLink}
-            aria-label="Shopping cart"
-            title="Shopping cart"
-          >
-            <ShoppingBag size={20} aria-hidden="true" />
-          </Link>
-
-          <Link href="/shop" className={styles.navCta}>
-            Shop Now
-          </Link>
-
-          <details className={styles.mobileMenu}>
-            <summary aria-label="Open navigation menu" title="Open menu">
-              <Menu size={21} aria-hidden="true" />
-            </summary>
-            <div className={styles.mobileMenuPanel}>
-              {navigationLinks.map((item) => (
-                <Link key={item.label} href={item.href}>
-                  {item.label}
-                </Link>
-              ))}
-            </div>
-          </details>
-        </div>
-      </nav>
-    </header>
-  );
-}
 
 export default function ScrubsHero({
   options,
@@ -143,7 +54,6 @@ export default function ScrubsHero({
     <>
       <section className={styles.hero} aria-labelledby="scrubs-hero-heading">
         <div className={styles.cloudLayer} aria-hidden="true" />
-        <LandingNavigation />
         <div className={styles.heroContent}>
           <div className={styles.heroCopy}>
             <p className={styles.eyebrow}>For the warriors like you</p>

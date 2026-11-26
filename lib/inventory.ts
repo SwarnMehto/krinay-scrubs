@@ -1,7 +1,12 @@
 import "server-only";
 
+import mongoose from "mongoose";
+
 import Inventory from "@/models/Inventory";
 import Order from "@/models/Order";
+
+const PREPAID_RESERVATION_TTL_MS =
+  30 * 60 * 1000;
 
 type InventoryPart =
   | "top"
@@ -132,263 +137,464 @@ function getStockField(
     : "bottomStock";
 }
 
-/*
- * =========================================================
- * DEDUCT INVENTORY
- * =========================================================
- *
- * Important:
- *
- * Each individual Mongo update contains:
- *
- * stock >= required quantity
- *
- * Therefore stock can never become negative.
- *
- * If a later variant fails, previously deducted
- * variants are rolled back.
- */
-export async function deductInventoryForOrder(
-  order: InstanceType<typeof Order>,
+async function changeVariantStock(
+  requirement: RequiredStock,
+  quantity: number,
+  session: mongoose.ClientSession,
 ) {
-  if (
-    order.inventoryDeducted
-  ) {
-    return {
-      deducted: false,
-      alreadyDeducted: true,
-    };
-  }
+  const field =
+    getStockField(requirement.part);
 
-  const requirements =
-    buildRequiredStock(
-      order,
+  const result =
+    await Inventory.updateOne(
+      {
+        productId: requirement.productId,
+        color: requirement.color,
+        [field]: {
+          $elemMatch: {
+            size: requirement.size,
+            ...(quantity < 0
+              ? { stock: { $gte: -quantity } }
+              : {}),
+          },
+        },
+      },
+      {
+        $inc: {
+          [`${field}.$.stock`]: quantity,
+        },
+      },
+      { session },
     );
 
-  /*
-   * Older/non-inventory products can continue
-   * without variant inventory.
-   */
-  if (
-    requirements.length === 0
-  ) {
-    order.inventoryDeducted =
-      true;
-
-    order.inventoryDeductedAt =
-      new Date();
-
-    order.inventoryRestored =
-      false;
-
-    order.inventoryRestoredAt =
-      null;
-
-    await order.save();
-
-    return {
-      deducted: true,
-      alreadyDeducted: false,
-    };
-  }
-
-  const completed: RequiredStock[] =
-    [];
-
-  try {
-    for (
-      const requirement
-      of requirements
-    ) {
-      const field =
-        getStockField(
-          requirement.part,
-        );
-
-      const result =
-        await Inventory.findOneAndUpdate(
-          {
-            productId:
-              requirement.productId,
-
-            color:
-              requirement.color,
-
-            [field]: {
-              $elemMatch: {
-                size:
-                  requirement.size,
-
-                stock: {
-                  $gte:
-                    requirement.quantity,
-                },
-              },
-            },
-          },
-
-          {
-            $inc: {
-              [`${field}.$[variant].stock`]:
-                -requirement.quantity,
-            },
-          },
-
-          {
-            new: true,
-
-            arrayFilters: [
-              {
-                "variant.size":
-                  requirement.size,
-              },
-            ],
-          },
-        );
-
-      if (!result) {
-        throw new Error(
-          `${requirement.color} ${requirement.part} size ${requirement.size} does not have enough stock.`,
-        );
-      }
-
-      completed.push(
-        requirement,
+  if (!result.matchedCount) {
+    if (quantity < 0) {
+      throw new Error(
+        `${requirement.color} ${requirement.part} size ${requirement.size} does not have enough stock.`,
       );
     }
 
-    order.inventoryDeducted =
-      true;
-
-    order.inventoryDeductedAt =
-      new Date();
-
-    order.inventoryRestored =
-      false;
-
-    order.inventoryRestoredAt =
-      null;
-
-    await order.save();
-
-    return {
-      deducted: true,
-      alreadyDeducted: false,
-    };
-  } catch (error) {
-    /*
-     * Roll back variants already deducted
-     * during this attempt.
-     */
-    for (
-      const requirement
-      of completed.reverse()
-    ) {
-      const field =
-        getStockField(
-          requirement.part,
-        );
-
-      await Inventory.updateOne(
-        {
-          productId:
-            requirement.productId,
-
-          color:
-            requirement.color,
-        },
-
-        {
-          $inc: {
-            [`${field}.$[variant].stock`]:
-              requirement.quantity,
-          },
-        },
-
-        {
-          arrayFilters: [
-            {
-              "variant.size":
-                requirement.size,
-            },
-          ],
-        },
-      );
-    }
-
-    throw error;
+    throw new Error(
+      `Inventory variant ${requirement.color} ${requirement.part} size ${requirement.size} no longer exists.`,
+    );
   }
 }
 
-/*
- * =========================================================
- * RESTORE INVENTORY
- * =========================================================
- *
- * Use later when a paid order is cancelled/refunded.
- */
-export async function restoreInventoryForOrder(
+function isInventoryReserved(
   order: InstanceType<typeof Order>,
 ) {
+  return (
+    order.inventoryReservationStatus === "reserved" ||
+    (order.inventoryDeducted &&
+      !order.inventoryRestored)
+  );
+}
+
+async function restoreRequirements(
+  requirements: RequiredStock[],
+  session: mongoose.ClientSession,
+) {
+  for (const requirement of requirements) {
+    await changeVariantStock(
+      requirement,
+      requirement.quantity,
+      session,
+    );
+  }
+}
+
+async function reserveRequirements(
+  requirements: RequiredStock[],
+  session: mongoose.ClientSession,
+) {
+  for (const requirement of requirements) {
+    await changeVariantStock(
+      requirement,
+      -requirement.quantity,
+      session,
+    );
+  }
+}
+
+async function reserveOrderWithinSession(
+  order: InstanceType<typeof Order>,
+  session: mongoose.ClientSession,
+  options: {
+    confirmPayment?: boolean;
+    paymentId?: string;
+    reservationExpiry?: Date | null;
+  } = {},
+) {
+  const freshOrder =
+    await Order.findById(order._id).session(session);
+
+  if (!freshOrder) {
+    throw new Error("Order no longer exists.");
+  }
+
+  if (freshOrder.orderStatus === "cancelled") {
+    throw new Error("Cancelled orders cannot reserve inventory.");
+  }
+
   if (
-    !order.inventoryDeducted ||
-    order.inventoryRestored
+    freshOrder.inventoryReservationStatus === "released" &&
+    !options.confirmPayment &&
+    freshOrder.paymentStatus !== "paid"
   ) {
-    return {
-      restored: false,
-    };
+    throw new Error("The inventory reservation has expired.");
   }
 
-  const requirements =
-    buildRequiredStock(
-      order,
-    );
+  const alreadyReserved =
+    isInventoryReserved(freshOrder);
 
-  for (
-    const requirement
-    of requirements
-  ) {
-    const field =
-      getStockField(
-        requirement.part,
-      );
+  if (!alreadyReserved) {
+    const requirements =
+      buildRequiredStock(freshOrder);
 
-    await Inventory.updateOne(
-      {
-        productId:
-          requirement.productId,
+    if (requirements.length > 0) {
+      await reserveRequirements(requirements, session);
+      freshOrder.inventoryReservationStatus = "reserved";
+    } else {
+      freshOrder.inventoryReservationStatus = "not_required";
+    }
 
-        color:
-          requirement.color,
-      },
-
-      {
-        $inc: {
-          [`${field}.$[variant].stock`]:
-            requirement.quantity,
-        },
-      },
-
-      {
-        arrayFilters: [
-          {
-            "variant.size":
-              requirement.size,
-          },
-        ],
-      },
-    );
+    freshOrder.inventoryDeducted = true;
+    freshOrder.inventoryDeductedAt = new Date();
+    freshOrder.inventoryRestored = false;
+    freshOrder.inventoryRestoredAt = null;
   }
 
-  order.inventoryRestored =
-    true;
+  if (options.confirmPayment) {
+    freshOrder.paymentStatus = "paid";
+    freshOrder.orderStatus = "confirmed";
+    freshOrder.shipmentApprovalStatus = "pending";
+    freshOrder.inventoryReservationExpiresAt = null;
+    if (options.paymentId) {
+      freshOrder.razorpayPaymentId = options.paymentId;
+    }
+  } else if (
+    options.reservationExpiry !== undefined &&
+    (!alreadyReserved ||
+      !freshOrder.inventoryReservationExpiresAt)
+  ) {
+    freshOrder.inventoryReservationExpiresAt =
+      options.reservationExpiry;
+  }
 
-  order.inventoryRestoredAt =
-    new Date();
-
-  await order.save();
+  await freshOrder.save({ session });
 
   return {
-    restored: true,
+    order: freshOrder,
+    alreadyReserved,
   };
+}
+
+export async function createOrderWithInventoryReservation(
+  orderData: Record<string, unknown>,
+) {
+  const session =
+    await mongoose.startSession();
+  const resultHolder: {
+    order?: InstanceType<typeof Order>;
+  } = {};
+
+  try {
+    await session.withTransaction(async () => {
+      const order =
+        new Order(orderData);
+
+      await order.save({ session });
+
+      const reservationExpiry =
+        order.paymentMethod === "prepaid"
+          ? new Date(
+              Date.now() +
+                PREPAID_RESERVATION_TTL_MS,
+            )
+          : null;
+
+      const result =
+        await reserveOrderWithinSession(
+          order,
+          session,
+          { reservationExpiry },
+        );
+
+      resultHolder.order = result.order;
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  const createdOrder =
+    resultHolder.order;
+
+  if (!createdOrder) {
+    throw new Error("Order transaction completed without creating an order.");
+  }
+
+  return createdOrder;
+}
+
+export async function deductInventoryForOrder(
+  order: InstanceType<typeof Order>,
+) {
+  const session =
+    await mongoose.startSession();
+  let result:
+    | {
+        order: InstanceType<typeof Order>;
+        alreadyReserved: boolean;
+      }
+    | undefined;
+
+  try {
+    await session.withTransaction(async () => {
+      result =
+        await reserveOrderWithinSession(
+          order,
+          session,
+        );
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  if (!result) {
+    throw new Error("Inventory reservation transaction did not complete.");
+  }
+
+  return {
+    deducted: !result.alreadyReserved,
+    alreadyDeducted: result.alreadyReserved,
+  };
+}
+
+export async function reservePrepaidOrderForPayment(
+  order: InstanceType<typeof Order>,
+) {
+  const session =
+    await mongoose.startSession();
+  let result:
+    | {
+        order: InstanceType<typeof Order>;
+        alreadyReserved: boolean;
+      }
+    | undefined;
+
+  try {
+    await session.withTransaction(async () => {
+      result =
+        await reserveOrderWithinSession(
+          order,
+          session,
+          {
+            reservationExpiry: new Date(
+              Date.now() +
+                PREPAID_RESERVATION_TTL_MS,
+            ),
+          },
+        );
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  if (!result) {
+    throw new Error("Prepaid inventory reservation transaction did not complete.");
+  }
+
+  return result.order;
+}
+
+export async function confirmPaidOrderAndReserveInventory(
+  order: InstanceType<typeof Order>,
+  paymentId: string,
+) {
+  const session =
+    await mongoose.startSession();
+  let result:
+    | {
+        order: InstanceType<typeof Order>;
+        alreadyReserved: boolean;
+      }
+    | undefined;
+
+  try {
+    await session.withTransaction(async () => {
+      result =
+        await reserveOrderWithinSession(
+          order,
+          session,
+          {
+            confirmPayment: true,
+            paymentId,
+          },
+        );
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  if (!result) {
+    throw new Error("Payment inventory transaction did not complete.");
+  }
+
+  return result.order;
+}
+
+async function releaseReservation(
+  orderId: InstanceType<typeof Order>["_id"],
+  session: mongoose.ClientSession,
+  options: { expiredOnly?: boolean } = {},
+) {
+  const order =
+    await Order.findById(orderId).session(session);
+
+  if (!order || !isInventoryReserved(order)) {
+    return false;
+  }
+
+  if (
+    options.expiredOnly &&
+    (order.paymentStatus !== "pending" ||
+      !order.inventoryReservationExpiresAt ||
+      order.inventoryReservationExpiresAt > new Date())
+  ) {
+    return false;
+  }
+
+  await restoreRequirements(
+    buildRequiredStock(order),
+    session,
+  );
+
+  order.inventoryDeducted = false;
+  order.inventoryRestored = true;
+  order.inventoryRestoredAt = new Date();
+  order.inventoryReservationStatus = "released";
+  order.inventoryReservationExpiresAt = null;
+  await order.save({ session });
+
+  return true;
+}
+
+export async function releaseExpiredPrepaidReservations() {
+  const now = new Date();
+  const expiredOrders =
+    await Order.find({
+      paymentMethod: "prepaid",
+      paymentStatus: "pending",
+      inventoryReservationStatus: "reserved",
+      inventoryReservationExpiresAt: { $lte: now },
+    })
+      .select("_id")
+      .lean();
+
+  let released = 0;
+
+  for (const expiredOrder of expiredOrders) {
+    const session =
+      await mongoose.startSession();
+
+    try {
+      await session.withTransaction(async () => {
+        if (
+          await releaseReservation(
+            expiredOrder._id,
+            session,
+            { expiredOnly: true },
+          )
+        ) {
+          released += 1;
+        }
+      });
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  return released;
+}
+
+export async function cancelOrderAndRestoreInventory(
+  orderId: string,
+) {
+  const session =
+    await mongoose.startSession();
+  let cancelled = false;
+  let alreadyCancelled = false;
+
+  try {
+    await session.withTransaction(async () => {
+      const order =
+        await Order.findById(orderId).session(session);
+
+      if (!order) {
+        throw new Error("Order not found.");
+      }
+
+      if (order.orderStatus === "cancelled") {
+        alreadyCancelled = true;
+        return;
+      }
+
+      if (
+        ["shipped", "out_for_delivery", "delivered", "returned"].includes(
+          order.orderStatus,
+        )
+      ) {
+        throw new Error("This order can no longer be cancelled.");
+      }
+
+      if (
+        order.delhiveryShipmentRef ||
+        order.delhiveryAwb ||
+        order.awbCode ||
+        order.shiprocketShipmentId ||
+        (order.delhiveryOperationLockUntil &&
+          order.delhiveryOperationLockUntil > new Date())
+      ) {
+        throw new Error(
+          "Orders with an active or created shipment cannot be cancelled here.",
+        );
+      }
+
+      if (
+        order.paymentStatus === "paid" ||
+        (order.paymentMethod !== "cod" &&
+          order.paymentStatus !== "refunded")
+      ) {
+        throw new Error(
+          "Only unpaid COD orders or prepaid orders already refunded can be cancelled.",
+        );
+      }
+
+      if (
+        isInventoryReserved(order) &&
+        order.inventoryReservationStatus !== "not_required"
+      ) {
+        await restoreRequirements(
+          buildRequiredStock(order),
+          session,
+        );
+      }
+
+      order.orderStatus = "cancelled";
+      order.inventoryDeducted = false;
+      order.inventoryRestored = true;
+      order.inventoryRestoredAt = new Date();
+      order.inventoryReservationStatus =
+        order.inventoryReservationStatus === "not_required"
+          ? "not_required"
+          : "released";
+      order.inventoryReservationExpiresAt = null;
+      await order.save({ session });
+      cancelled = true;
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  return { cancelled, alreadyCancelled };
 }

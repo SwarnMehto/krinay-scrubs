@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 
 import type { HomeTestimonial } from "@/data/homepage";
+import { isProductComingSoon } from "@/lib/product-availability";
 import type { Product } from "@/types/product";
 
 import ScrubsHero, {
@@ -163,6 +164,7 @@ function ProductTile({ product }: { product: Product }) {
   const price = Number(product.setPrice ?? product.price);
   const mrp = Number(product.setOriginalPrice ?? product.originalPrice ?? 0);
   const colours = getProductColours(product);
+  const isComingSoon = isProductComingSoon(product);
 
   return (
     <article className={styles.productCard}>
@@ -180,6 +182,11 @@ function ProductTile({ product }: { product: Product }) {
           loading="lazy"
           className={styles.productImage}
         />
+        {isComingSoon && (
+          <span className={styles.productComingSoonBadge}>
+            Coming Soon
+          </span>
+        )}
       </Link>
       <div className={styles.productInfo}>
         <p className={styles.productMeta}>
@@ -232,18 +239,33 @@ function ProductTile({ product }: { product: Product }) {
         </div>
         <p
           className={
-            product.inStock ? styles.stockAvailable : styles.stockUnavailable
+            product.inStock && !isComingSoon
+              ? styles.stockAvailable
+              : styles.stockUnavailable
           }
         >
-          {product.inStock ? "Available to order" : "Currently unavailable"}
+          {isComingSoon
+            ? "Coming Soon"
+            : product.inStock
+              ? "Available to order"
+              : "Currently unavailable"}
         </p>
-        <Link
-          href={`/product/${product.slug}`}
-          className={styles.productCta}
-          aria-label={`Choose a size and shop ${product.name}`}
-        >
-          Choose size & shop <ArrowRight size={17} aria-hidden="true" />
-        </Link>
+        {isComingSoon ? (
+          <span
+            role="status"
+            className={`${styles.productCta} ${styles.productCtaDisabled}`}
+          >
+            Coming Soon
+          </span>
+        ) : (
+          <Link
+            href={`/product/${product.slug}`}
+            className={styles.productCta}
+            aria-label={`Choose a size and shop ${product.name}`}
+          >
+            Choose size & shop <ArrowRight size={17} aria-hidden="true" />
+          </Link>
+        )}
       </div>
     </article>
   );
@@ -260,7 +282,7 @@ export default function ScrubsLandingPage({
   const heroColourOptions = getHeroColourOptions(products);
 
   return (
-    <div className={`${styles.page} scrubsLandingRoot`}>
+    <div className={styles.page}>
       <ScrubsHero
         options={heroColourOptions}
         fallbackImage={featuredProduct?.image}

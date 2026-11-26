@@ -8,8 +8,18 @@ import { connectDatabase } from "@/lib/mongodb";
 
 import { getAuthenticatedUserOrNull } from "@/lib/auth/account";
 import { safelyNotifyConfirmedOrder } from "@/lib/order-notifications";
-import { calculateShippingCharge } from "@/lib/shipping";
-import { getScrubSizeSurcharge } from "@/lib/size-pricing";
+import {
+  createOrderWithInventoryReservation,
+  releaseExpiredPrepaidReservations,
+} from "@/lib/inventory";
+import { calculateOrderCharges } from "@/lib/shipping";
+import { calculateCouponDiscount } from "@/lib/coupon";
+import { assertValidApronEmbroidery } from "@/lib/is-apron-product";
+import { getProductSizeSurcharge } from "@/lib/size-pricing";
+import {
+  COMING_SOON_PURCHASE_MESSAGE,
+  isProductComingSoon,
+} from "@/lib/product-availability";
 
 import Order from "@/models/Order";
 
@@ -195,7 +205,7 @@ const ALLOWED_EMBROIDERY_COLOURS = new Set([
 
  * Complete Set:
 
- * - Royal Blue: ₹1,599
+ * - Royal Blue: ₹1,899
 
  * - Airforce Blue: ₹1,899
 
@@ -267,39 +277,10 @@ const SCRUB_COLOR_PRICES: Record<
 
 };
 
-const COUPON_CODE = "SHUBHAM10";
-
-const COUPON_PERCENT = 10;
-
-const COUPON_ELIGIBLE_COLOURS = new Set([
-  "airforce blue",
-  "airforce",
-  "royal blue",
-  "black",
-  "wine",
-  "olive",
-  "mediterranean olive",
-]);
-
-function normalizeCouponColour(value: string | undefined) {
-  return String(value ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, " ");
-}
-
-function isCouponEligibleItem(item: { productId: string; color: string }) {
-  const product = products.find((currentProduct) => currentProduct.id === item.productId);
-
-  return (
-    product?.productType === "scrub" &&
-    COUPON_ELIGIBLE_COLOURS.has(normalizeCouponColour(item.color))
-  );
-}
-
 function prepareEmbroidery(
 
   requestedItem: OrderItemInput,
+  product: (typeof products)[number],
 
 ) {
 
@@ -310,6 +291,12 @@ function prepareEmbroidery(
     return undefined;
 
   }
+
+  assertValidApronEmbroidery(
+    product.name,
+    input.mode,
+    Boolean(input.addBottomName),
+  );
 
   const mode = ALLOWED_EMBROIDERY_MODES.has(input.mode)
 
@@ -642,6 +629,7 @@ function prepareOrderItems(
         prepareEmbroidery(
 
           requestedItem,
+          product,
 
         );
 
@@ -829,18 +817,21 @@ function prepareOrderItems(
 
         const sizeSurcharge =
           purchaseType === "set"
-            ? getScrubSizeSurcharge(
+            ? getProductSizeSurcharge(
                 product.productType,
+                product.style,
                 topSize,
                 bottomSize,
               )
             : purchaseType === "top"
-              ? getScrubSizeSurcharge(
+              ? getProductSizeSurcharge(
                   product.productType,
+                  product.style,
                   topSize,
                 )
-              : getScrubSizeSurcharge(
+              : getProductSizeSurcharge(
                   product.productType,
+                  product.style,
                   bottomSize,
                 );
 
@@ -877,8 +868,6 @@ function prepareOrderItems(
               catalogBasePrice;
 
         const discountPercent =
-
-          product.discountPercent ??
 
           (mrp > basePrice
 
@@ -959,88 +948,6 @@ function prepareOrderItems(
               ? `${product.name} - Bottom`
 
               : product.name;
-
-        /*
-
-* =====================================
-
-* ROYAL BLUE XXL STOCK RULE
-
-* =====================================
-
-*
-
-* Royal Blue XXL is currently
-
-* unavailable for scrub products.
-
-*
-
-* Server-side validation prevents
-
-* checkout bypass.
-
-*/
-
-        const royalBlueXxlSelected =
-
-          requestedColor ===
-
-          "Royal Blue" &&
-
-          (
-
-            (
-
-              (purchaseType ===
-
-                "set" ||
-
-                purchaseType ===
-
-                "top") &&
-
-              topSize ===
-
-              "XXL"
-
-            ) ||
-
-            (
-
-              (purchaseType ===
-
-                "set" ||
-
-                purchaseType ===
-
-                "bottom") &&
-
-              bottomSize ===
-
-              "XXL"
-
-            )
-
-          );
-
-        if (
-
-          product.productType ===
-
-          "scrub" &&
-
-          royalBlueXxlSelected
-
-        ) {
-
-          throw new Error(
-
-            `${product.name} - Royal Blue XXL is currently out of stock.`,
-
-          );
-
-        }
 
         /*
 
@@ -1236,8 +1143,9 @@ function prepareOrderItems(
 
       }
 
-      const sizeSurcharge = getScrubSizeSurcharge(
+      const sizeSurcharge = getProductSizeSurcharge(
         product.productType,
+        product.style,
         requestedSize,
       );
       const basePrice =
@@ -1404,99 +1312,16 @@ function calculatePricing(
 
   );
 
-  const normalizedCoupon = String(
+  const { couponCode, discount } = calculateCouponDiscount(
+    requestedCouponCode,
+    subtotal,
+  );
 
-    requestedCouponCode ??
-
-    "",
-
-  )
-
-    .trim()
-
-    .toUpperCase();
-
-  let discount = 0;
-
-  let couponCode = "";
-
-  if (normalizedCoupon) {
-
-    if (normalizedCoupon !== COUPON_CODE) {
-
-      throw new Error(
-
-        "Invalid coupon code.",
-
-      );
-
-    }
-
-    const eligibleSubtotal =
-
-      items.reduce(
-
-        (total, item) =>
-
-          isCouponEligibleItem(item)
-
-            ? total +
-
-            item.price *
-
-            item.quantity
-
-            : total,
-
-        0,
-
-      );
-
-    if (eligibleSubtotal <= 0) {
-
-      throw new Error(
-
-        "SHUBHAM10 is valid only on eligible scrub colours.",
-
-      );
-
-    }
-
-    discount =
-
-      Math.round(
-
-        ((eligibleSubtotal *
-
-          COUPON_PERCENT) /
-
-          100) *
-
-        100,
-
-      ) /
-
-      100;
-
-    couponCode = COUPON_CODE;
-
-  }
-
-  const shippingCharge = calculateShippingCharge(
+  const { discountedSubtotal, shippingCharge, codCharge, total } = calculateOrderCharges(
     subtotal,
     discount,
     paymentMethod,
   );
-
-  const discountedSubtotal =
-
-    Math.max(
-
-      subtotal - discount,
-
-      0,
-
-    );
 
   /*
 
@@ -1520,12 +1345,6 @@ function calculatePricing(
 
     );
 
-  const total =
-
-    discountedSubtotal +
-
-    shippingCharge;
-
   return {
 
     subtotal,
@@ -1533,6 +1352,8 @@ function calculatePricing(
     discount,
 
     shippingCharge,
+
+    codCharge,
 
     gstIncluded,
 
@@ -1674,6 +1495,26 @@ export async function POST(
       );
     }
 
+    const comingSoonProduct = Array.isArray(body.items)
+      ? body.items
+          .map((item) =>
+            products.find(
+              (product) => product.id === item?.productId,
+            ),
+          )
+          .find(isProductComingSoon)
+      : undefined;
+
+    if (comingSoonProduct) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: COMING_SOON_PURCHASE_MESSAGE,
+        },
+        { status: 409 },
+      );
+    }
+
     /*
 
      * IMPORTANT:
@@ -1719,6 +1560,8 @@ export async function POST(
       );
 
     await connectDatabase();
+
+    await releaseExpiredPrepaidReservations();
 
     /*
 
@@ -1798,7 +1641,7 @@ export async function POST(
 
     const order =
 
-      await Order.create(
+      await createOrderWithInventoryReservation(
 
         {
 
@@ -1898,6 +1741,10 @@ export async function POST(
             shippingCharge:
 
               pricing.shippingCharge,
+
+            codCharge:
+
+              pricing.codCharge,
 
             gstIncluded:
 

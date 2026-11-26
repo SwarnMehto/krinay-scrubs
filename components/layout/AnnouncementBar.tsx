@@ -1,5 +1,5 @@
 const announcements = [
-  "Free shipping on orders above ₹999 across India",
+  "Free shipping on orders above ₹1,599 after discounts across India",
   "For the warriors like you",
   "Comfort that powers every shift",
 ];
@@ -19,7 +19,7 @@ function AnnouncementItems({
           key={`${announcement}-${index}`}
           className="flex shrink-0 items-center"
         >
-          <span className="px-8 text-xs font-semibold tracking-wide text-white sm:px-12 sm:text-sm">
+          <span className="px-8 text-xs font-semibold tracking-wide text-white sm:px-12 sm:text-[13px]">
             {announcement}
           </span>
 
@@ -37,8 +37,8 @@ function AnnouncementItems({
 
 export default function AnnouncementBar() {
   return (
-    <div className="relative w-full overflow-hidden bg-[#922424] py-2.5">
-      <div className="announcement-marquee flex w-max items-center whitespace-nowrap">
+    <div className="relative h-9 w-full overflow-hidden bg-[#922424]">
+      <div className="announcement-marquee flex h-full w-max items-center whitespace-nowrap">
         <AnnouncementItems />
         <AnnouncementItems hidden />
       </div>
@@ -46,11 +46,11 @@ export default function AnnouncementBar() {
       <style>{`
         @keyframes announcement-scroll {
           from {
-            transform: translateX(0);
+            transform: translate3d(0, 0, 0);
           }
 
           to {
-            transform: translateX(-50%);
+            transform: translate3d(-50%, 0, 0);
           }
         }
 

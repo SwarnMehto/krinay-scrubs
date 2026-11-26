@@ -25,3 +25,19 @@ export function getScrubSizeSurcharge(
     ? SCRUB_SIZE_SURCHARGE
     : 0;
 }
+
+export function getProductSizeSurcharge(
+  productType: string | null | undefined,
+  productStyle: string | null | undefined,
+  ...sizes: (string | null | undefined)[]
+) {
+  if (productType !== "scrub" || !sizes.some(isSurchargeSize)) {
+    return 0;
+  }
+
+  if (productStyle === "v-neck" || productStyle === "classic") {
+    return 100;
+  }
+
+  return SCRUB_SIZE_SURCHARGE;
+}

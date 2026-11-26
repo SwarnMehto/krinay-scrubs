@@ -12,6 +12,7 @@ import Header from "@/components/layout/Header";
 import CartProvider from "@/context/CartContext";
 import AuthProvider from "@/context/AuthContext";
 import WishlistProvider from "@/context/WishlistContext";
+import InventoryProvider from "@/context/InventoryContext";
 
 import RazorpayScript from "@/components/payment/RazorpayScript";
 import ScrollToTop from "@/components/common/ScrollToTop";
@@ -285,6 +286,7 @@ export default function RootLayout({
         <CartProvider>
           <AuthProvider>
             <WishlistProvider>
+              <InventoryProvider>
 
               {/*
                * ============================
@@ -316,7 +318,7 @@ export default function RootLayout({
 
               <Header />
 
-              <main className="min-h-screen">
+              <main className="min-h-[100dvh]">
                 {children}
               </main>
 
@@ -347,6 +349,7 @@ export default function RootLayout({
                 }}
               />
 
+              </InventoryProvider>
             </WishlistProvider>
           </AuthProvider>
         </CartProvider>

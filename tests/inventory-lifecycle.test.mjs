@@ -1,0 +1,299 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { runInThisContext } from "node:vm";
+import {
+  getInventoryStock,
+  hasProductInventoryStock,
+} from "../lib/inventory-availability.ts";
+
+const require = createRequire(import.meta.url);
+const ts = require("typescript");
+
+function createInventoryHarness(initialStock) {
+  const orders = new Map();
+  const inventory = initialStock.map((record) => structuredClone(record));
+  let nextId = 1;
+
+  class MockOrder {
+    constructor(data = {}) {
+      Object.assign(this, data);
+      this._id ??= `order-${nextId++}`;
+    }
+
+    async save() {
+      orders.set(this._id, structuredClone(this));
+      return this;
+    }
+
+    static findById(id) {
+      return {
+        session() {
+          return this;
+        },
+        then(resolve, reject) {
+          const stored = orders.get(String(id));
+          const order = stored
+            ? new MockOrder(structuredClone(stored))
+            : null;
+          return Promise.resolve(order).then(resolve, reject);
+        },
+      };
+    }
+
+    static find(criteria) {
+      const matches = [...orders.values()]
+        .filter((order) =>
+          order.paymentMethod === criteria.paymentMethod &&
+          order.paymentStatus === criteria.paymentStatus &&
+          order.inventoryReservationStatus === criteria.inventoryReservationStatus &&
+          order.inventoryReservationExpiresAt <= criteria.inventoryReservationExpiresAt.$lte,
+        )
+        .map(({ _id }) => ({ _id }));
+
+      return {
+        select() {
+          return this;
+        },
+        lean() {
+          return Promise.resolve(matches);
+        },
+      };
+    }
+  }
+
+  const MockInventory = {
+    async updateOne(filter, update) {
+      const field = Object.keys(filter).find((key) =>
+        ["topStock", "bottomStock"].includes(key),
+      );
+      const variantFilter = filter[field]?.$elemMatch;
+      const stockPath = Object.keys(update.$inc)[0];
+      const delta = update.$inc[stockPath];
+      const record = inventory.find((entry) =>
+        entry.productId === filter.productId &&
+        entry.color === filter.color,
+      );
+      const variant = record?.[field]?.find((entry) =>
+        entry.size === variantFilter?.size &&
+        (variantFilter.stock?.$gte === undefined ||
+          entry.stock >= variantFilter.stock.$gte),
+      );
+
+      if (!variant) {
+        return { matchedCount: 0 };
+      }
+
+      variant.stock += delta;
+      return { matchedCount: 1 };
+    },
+  };
+
+  const MockMongoose = {
+    async startSession() {
+      return {
+        async withTransaction(callback) {
+          const ordersBefore = structuredClone([...orders.entries()]);
+          const inventoryBefore = structuredClone(inventory);
+
+          try {
+            await callback();
+          } catch (error) {
+            orders.clear();
+            for (const [id, order] of ordersBefore) {
+              orders.set(id, order);
+            }
+            inventory.splice(0, inventory.length, ...inventoryBefore);
+            throw error;
+          }
+        },
+        async endSession() {},
+      };
+    },
+  };
+
+  const modulePath = new URL("../lib/inventory.ts", import.meta.url);
+  const source = readFileSync(modulePath, "utf8");
+  const js = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  const inventoryModule = { exports: {} };
+  const mocks = {
+    "server-only": {},
+    mongoose: { __esModule: true, default: MockMongoose },
+    "@/models/Inventory": { __esModule: true, default: MockInventory },
+    "@/models/Order": { __esModule: true, default: MockOrder },
+  };
+
+  runInThisContext(`(function(require, module, exports) { ${js}\n})`)(
+    (name) => mocks[name] ?? require(name),
+    inventoryModule,
+    inventoryModule.exports,
+  );
+
+  return {
+    service: inventoryModule.exports,
+    inventory,
+    orders,
+  };
+}
+
+function makeInventory(stock = 1) {
+  return [
+    {
+      productId: "scrub-1",
+      color: "Navy Blue",
+      topStock: [{ size: "M", stock }],
+      bottomStock: [{ size: "M", stock }],
+    },
+  ];
+}
+
+function makeOrder(paymentMethod = "cod") {
+  return {
+    orderNumber: "KRN260101000001",
+    paymentMethod,
+    paymentStatus: paymentMethod === "cod" ? "cod_pending" : "pending",
+    orderStatus: paymentMethod === "cod" ? "confirmed" : "pending",
+    items: [
+      {
+        productId: "scrub-1",
+        color: "Navy Blue",
+        purchaseType: "set",
+        topSize: "M",
+        bottomSize: "M",
+        quantity: 1,
+      },
+    ],
+  };
+}
+
+test("catalog inventory availability is color- and size-specific", () => {
+  const inventory = makeInventory(0);
+  inventory[0].topStock[0].stock = 3;
+
+  assert.equal(
+    getInventoryStock(inventory, "scrub-1", "navy blue", "top", "M"),
+    3,
+  );
+  assert.equal(
+    getInventoryStock(inventory, "scrub-1", "Navy Blue", "bottom", "M"),
+    0,
+  );
+  assert.equal(
+    getInventoryStock(inventory, "scrub-1", "Royal Blue", "top", "M"),
+    0,
+  );
+  assert.equal(
+    hasProductInventoryStock(inventory, "scrub-1", ["Navy Blue"]),
+    true,
+  );
+  assert.equal(
+    hasProductInventoryStock(inventory, "scrub-1", ["Royal Blue"]),
+    false,
+  );
+});
+
+test("atomic stock condition prevents negative inventory and rolls back partial variant deductions", async () => {
+  const harness = createInventoryHarness(makeInventory(1));
+  const { createOrderWithInventoryReservation } = harness.service;
+
+  await createOrderWithInventoryReservation(makeOrder());
+
+  await assert.rejects(
+    createOrderWithInventoryReservation(makeOrder()),
+    /does not have enough stock/,
+  );
+  assert.equal(harness.inventory[0].topStock[0].stock, 0);
+  assert.equal(harness.inventory[0].bottomStock[0].stock, 0);
+  assert.equal(harness.orders.size, 1);
+
+  const partialHarness = createInventoryHarness([
+    {
+      ...makeInventory(1)[0],
+      bottomStock: [{ size: "M", stock: 0 }],
+    },
+  ]);
+  await assert.rejects(
+    partialHarness.service.createOrderWithInventoryReservation(makeOrder()),
+    /does not have enough stock/,
+  );
+  assert.equal(partialHarness.inventory[0].topStock[0].stock, 1);
+  assert.equal(partialHarness.orders.size, 0);
+});
+
+test("COD and prepaid orders reserve stock once, including duplicate payment verification", async () => {
+  const codHarness = createInventoryHarness(makeInventory(2));
+  const codOrder =
+    await codHarness.service.createOrderWithInventoryReservation(
+      makeOrder("cod"),
+    );
+  assert.equal(codHarness.inventory[0].topStock[0].stock, 1);
+  assert.equal(codOrder.inventoryReservationStatus, "reserved");
+  assert.equal(codOrder.inventoryReservationExpiresAt, null);
+
+  const prepaidHarness = createInventoryHarness(makeInventory(2));
+  const prepaidOrder =
+    await prepaidHarness.service.createOrderWithInventoryReservation(
+      makeOrder("prepaid"),
+    );
+  assert.equal(prepaidHarness.inventory[0].topStock[0].stock, 1);
+  assert.ok(prepaidOrder.inventoryReservationExpiresAt instanceof Date);
+
+  await prepaidHarness.service.confirmPaidOrderAndReserveInventory(
+    prepaidOrder,
+    "pay-1",
+  );
+  await prepaidHarness.service.confirmPaidOrderAndReserveInventory(
+    prepaidOrder,
+    "pay-1",
+  );
+  assert.equal(prepaidHarness.inventory[0].topStock[0].stock, 1);
+  assert.equal(prepaidHarness.orders.get(prepaidOrder._id).paymentStatus, "paid");
+  await assert.rejects(
+    prepaidHarness.service.cancelOrderAndRestoreInventory(
+      prepaidOrder._id,
+    ),
+    /already refunded/,
+  );
+  assert.equal(prepaidHarness.inventory[0].topStock[0].stock, 1);
+});
+
+test("expired prepaid reservation and valid cancellation restore stock idempotently", async () => {
+  const prepaidHarness = createInventoryHarness(makeInventory(2));
+  const prepaidOrder =
+    await prepaidHarness.service.createOrderWithInventoryReservation(
+      makeOrder("prepaid"),
+    );
+  prepaidHarness.orders.get(prepaidOrder._id).inventoryReservationExpiresAt =
+    new Date(0);
+
+  assert.equal(
+    await prepaidHarness.service.releaseExpiredPrepaidReservations(),
+    1,
+  );
+  assert.equal(prepaidHarness.inventory[0].topStock[0].stock, 2);
+  assert.equal(
+    prepaidHarness.orders.get(prepaidOrder._id).inventoryReservationStatus,
+    "released",
+  );
+
+  const codHarness = createInventoryHarness(makeInventory(2));
+  const codOrder =
+    await codHarness.service.createOrderWithInventoryReservation(makeOrder());
+  const firstCancel =
+    await codHarness.service.cancelOrderAndRestoreInventory(codOrder._id);
+  const secondCancel =
+    await codHarness.service.cancelOrderAndRestoreInventory(codOrder._id);
+
+  assert.deepEqual(firstCancel, {
+    cancelled: true,
+    alreadyCancelled: false,
+  });
+  assert.deepEqual(secondCancel, {
+    cancelled: false,
+    alreadyCancelled: true,
+  });
+  assert.equal(codHarness.inventory[0].topStock[0].stock, 2);
+});

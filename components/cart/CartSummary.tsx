@@ -9,7 +9,7 @@ import {
 } from "react";
 
 import { useCart } from "@/hooks/useCart";
-import { calculateShippingCharge } from "@/lib/shipping";
+import { calculateOrderCharges } from "@/lib/shipping";
 
 type CartItemForSummary = {
   quantity?: number;
@@ -177,18 +177,6 @@ export default function CartSummary() {
    * SHIPPING
    * =========================================
    */
-  const shipping = useMemo(() => {
-    return calculateShippingCharge(
-      subtotal,
-      0,
-      "prepaid",
-    );
-  }, [
-    subtotal,
-  ]);
-  const hasEmbroidery = cart.some((item) =>
-    Boolean(item.embroidery),
-  );
   const couponEligibleSubtotal = useMemo(() => {
     return (cart as CartItemForSummary[]).reduce((total, item) => {
       const normalizedColor = String(item.color ?? "")
@@ -230,10 +218,10 @@ export default function CartSummary() {
 
     return Math.round(((couponEligibleSubtotal * 10) / 100) * 100) / 100;
   }, [couponEligibleSubtotal, isCouponApplied]);
-  const codShipping = calculateShippingCharge(
+  const { shippingCharge: shipping } = calculateOrderCharges(
     subtotal,
     couponDiscount,
-    "cod",
+    "prepaid",
   );
 
   /*
@@ -537,23 +525,6 @@ export default function CartSummary() {
             </span>
           )}
         </div>
-
-        <div className="flex justify-between gap-4 text-sm">
-          <span className="text-slate-600">
-            COD delivery charge
-          </span>
-
-          <span className="text-right font-bold text-slate-900">
-            {hasEmbroidery
-              ? "Unavailable with embroidery"
-              : `₹${codShipping.toLocaleString("en-IN")}`}
-          </span>
-        </div>
-        {!hasEmbroidery && (
-          <p className="-mt-4 text-right text-xs text-slate-400">
-            Added only if Cash on Delivery is selected.
-          </p>
-        )}
 
         {/* ===============================
             GST

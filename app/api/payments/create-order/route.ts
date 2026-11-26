@@ -2,6 +2,10 @@ import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 
 import { connectDatabase } from "@/lib/mongodb";
+import {
+  releaseExpiredPrepaidReservations,
+  reservePrepaidOrderForPayment,
+} from "@/lib/inventory";
 import { getRazorpayClient } from "@/lib/razorpay";
 import Order from "@/models/Order";
 
@@ -78,13 +82,15 @@ export async function POST(
 
     await connectDatabase();
 
+    await releaseExpiredPrepaidReservations();
+
     /*
      * ==============================
      * 4. FIND KRINAY ORDER
      * ==============================
      */
 
-    const order =
+    let order =
       await Order.findById(
         krinayOrderId,
       );
@@ -99,6 +105,55 @@ export async function POST(
         {
           status: 404,
         },
+      );
+    }
+
+    if (
+      order.orderStatus === "cancelled" ||
+      order.paymentStatus === "refunded"
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "This order is no longer payable.",
+        },
+        { status: 409 },
+      );
+    }
+
+    if (
+      order.inventoryReservationStatus === "released" ||
+      (!order.inventoryDeducted &&
+        order.inventoryReservationStatus !== "not_required")
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "This order's inventory reservation has expired. Please create a new order.",
+        },
+        { status: 409 },
+      );
+    }
+
+    try {
+      order =
+        await reservePrepaidOrderForPayment(order);
+    } catch (error) {
+      console.error("[PAYMENT_CREATE_INVENTORY_ERROR]", {
+        orderNumber: order.orderNumber,
+        error,
+      });
+
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            error instanceof Error
+              ? error.message
+              : "Unable to reserve inventory for payment.",
+        },
+        { status: 409 },
       );
     }
 

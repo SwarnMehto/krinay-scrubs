@@ -22,6 +22,7 @@ import {
 } from "react";
 
 import toast from "react-hot-toast";
+import { isApronProduct } from "@/lib/is-apron-product";
 
 import type {
   CartEmbroidery,
@@ -182,23 +183,6 @@ function detectColour(
   }
 
   return null;
-}
-
-/*
- * Detect whether this is an apron/lab coat product.
- */
-function isApronProduct(
-  productName: string,
-): boolean {
-  const name = normalizeText(productName);
-
-  return (
-    name.includes("apron") ||
-    name.includes("lab coat") ||
-    name.includes("labcoat") ||
-    name.includes("doctor coat") ||
-    name.includes("doctor's coat")
-  );
 }
 
 /*
@@ -442,6 +426,7 @@ export default function EmbroideryCustomizerModal({
   initialValue,
   onProceed,
 }: EmbroideryCustomizerModalProps) {
+  const isApron = isApronProduct(productName);
   const fileRef =
     useRef<HTMLInputElement | null>(null);
 
@@ -467,7 +452,7 @@ export default function EmbroideryCustomizerModal({
 
   const [mode, setMode] =
     useState<EmbroideryMode>(
-      initialValue?.mode ?? "top",
+      isApron ? "top" : initialValue?.mode ?? "top",
     );
 
   const [line1, setLine1] =
@@ -500,8 +485,7 @@ export default function EmbroideryCustomizerModal({
     addBottomName,
     setAddBottomName,
   ] = useState(
-    initialValue?.addBottomName ??
-      false,
+    !isApron && (initialValue?.addBottomName ?? false),
   );
 
   const [
@@ -629,7 +613,7 @@ export default function EmbroideryCustomizerModal({
     if (!open) return;
 
     setMode(
-      initialValue?.mode ?? "top",
+      isApron ? "top" : initialValue?.mode ?? "top",
     );
 
     setLine1(
@@ -652,8 +636,7 @@ export default function EmbroideryCustomizerModal({
     );
 
     setAddBottomName(
-      initialValue?.addBottomName ??
-        false,
+      !isApron && (initialValue?.addBottomName ?? false),
     );
 
     setSelectedIconId(
@@ -692,6 +675,7 @@ export default function EmbroideryCustomizerModal({
     initialValue,
     productName,
     productColor,
+    isApron,
   ]);
 
   /* =========================================================
@@ -738,7 +722,9 @@ export default function EmbroideryCustomizerModal({
      ========================================================= */
 
   const basePrice =
-    mode === "bundle"
+    isApron
+      ? TOP_PRICE
+      : mode === "bundle"
       ? BUNDLE_PRICE
       : mode === "top"
         ? TOP_PRICE
@@ -749,7 +735,7 @@ export default function EmbroideryCustomizerModal({
     : 0;
 
   const bottomNamePrice =
-    addBottomName
+    !isApron && addBottomName
       ? BOTTOM_ADDON_PRICE
       : 0;
 
@@ -1504,6 +1490,7 @@ export default function EmbroideryCustomizerModal({
 
                 {/* BUNDLE */}
 
+                {!isApron && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1556,15 +1543,15 @@ export default function EmbroideryCustomizerModal({
                       </span>
                     </div>
                   </div>
-                </button>
+                </button>)}
 
                 {/* OR */}
 
-                <div className="flex items-center gap-3 text-xs font-black text-slate-400">
+                {!isApron && <div className="flex items-center gap-3 text-xs font-black text-slate-400">
                   <span className="h-px flex-1 bg-slate-200" />
                   OR
                   <span className="h-px flex-1 bg-slate-200" />
-                </div>
+                </div>}
 
                 {/* TOP */}
 
@@ -1589,10 +1576,9 @@ export default function EmbroideryCustomizerModal({
                         </p>
 
                         <p className="mt-1 text-sm leading-6 text-slate-500">
-                          Name and
-                          designation
-                          above the scrub
-                          pocket.
+                          {isApron
+                            ? "Personalise the apron chest area."
+                            : "Name and designation above the scrub pocket."}
                         </p>
                       </div>
 
@@ -1607,6 +1593,7 @@ export default function EmbroideryCustomizerModal({
 
                 {/* BOTTOM */}
 
+                {!isApron && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1652,7 +1639,7 @@ export default function EmbroideryCustomizerModal({
                       </p>
                     </div>
                   </div>
-                </button>
+                </button>)}
               </div>
             ) : (
               <div className="space-y-5">
@@ -2020,7 +2007,7 @@ export default function EmbroideryCustomizerModal({
                   {/* BOTTOM NAME ADDON */}
 
                   {mode ===
-                    "top" && (
+                    "top" && !isApron && (
                     <label className="mt-5 flex items-center justify-between rounded-xl bg-slate-100 px-4 py-3">
 
                       <span>

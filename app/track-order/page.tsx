@@ -152,6 +152,12 @@ export default function TrackOrderPage() {
     setTrackingId,
   ] = useState("");
 
+  const [phone, setPhone] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpRequested, setOtpRequested] = useState(false);
+  const [verificationProof, setVerificationProof] = useState("");
+  const [notice, setNotice] = useState("");
+
   const [
     result,
     setResult,
@@ -173,6 +179,7 @@ export default function TrackOrderPage() {
   const loadTracking =
     async (
       cleanId: string,
+      proof: string,
     ) => {
       setLoading(true);
       setError("");
@@ -193,6 +200,7 @@ export default function TrackOrderPage() {
                 JSON.stringify({
                   trackingId:
                     cleanId,
+                  verificationProof: proof,
                 }),
 
               cache: "no-store",
@@ -227,6 +235,47 @@ export default function TrackOrderPage() {
       }
     };
 
+  const requestVerificationCode =
+    async () => {
+      setLoading(true);
+      setError("");
+      setNotice("");
+      setVerificationProof("");
+      setResult(null);
+
+      try {
+        const response = await fetch(
+          "/api/orders/track/request-otp",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              trackingId: trackingId.trim(),
+              phone: phone.trim(),
+            }),
+            cache: "no-store",
+          },
+        );
+        const data = (await response.json()) as {
+          success: boolean;
+          message?: string;
+        };
+        if (!response.ok || !data.success) {
+          throw new Error("Unable to request verification code.");
+        }
+
+        setOtpRequested(true);
+        setNotice(
+          data.message ??
+            "If the order details match, a verification code will be sent to the phone on the order.",
+        );
+      } catch {
+        setError("Unable to request a verification code. Please try again.");
+      } finally {
+        setLoading(false);
+      }
+    };
+
   const handleSubmit =
     async (
       event:
@@ -245,11 +294,57 @@ export default function TrackOrderPage() {
         return;
       }
 
+      if (!otpRequested || !otp.trim()) {
+        setError("Request and enter the verification code first.");
+        return;
+      }
+
+      setLoading(true);
+      setError("");
+      setNotice("");
       setResult(null);
 
-      await loadTracking(
-        cleanId,
-      );
+      try {
+        const verificationResponse = await fetch(
+          "/api/auth/verify-otp",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              identifier: phone.trim(),
+              otp: otp.trim(),
+            }),
+            cache: "no-store",
+          },
+        );
+        const verification = (await verificationResponse.json()) as {
+          success: boolean;
+          message?: string;
+          verificationProof?: string;
+          identityType?: string;
+        };
+        if (
+          !verificationResponse.ok ||
+          !verification.success ||
+          !verification.verificationProof ||
+          verification.identityType !== "phone"
+        ) {
+          throw new Error(
+            verification.message ?? "OTP verification failed.",
+          );
+        }
+
+        setVerificationProof(verification.verificationProof);
+        await loadTracking(cleanId, verification.verificationProof);
+      } catch (trackError) {
+        setError(
+          trackError instanceof Error
+            ? trackError.message
+            : "Tracking details could not be verified.",
+        );
+      } finally {
+        setLoading(false);
+      }
     };
 
   const refreshTracking =
@@ -260,6 +355,7 @@ export default function TrackOrderPage() {
 
       await loadTracking(
         result.orderNumber,
+        verificationProof,
       );
     };
 
@@ -276,24 +372,17 @@ export default function TrackOrderPage() {
           </h1>
 
           <p className="mx-auto mt-4 max-w-2xl text-sm leading-7 text-slate-600 sm:text-base">
-            Checkout ke baad mila
-            <strong className="text-slate-900">
-              {" "}
-              Krinay Order ID
-            </strong>{" "}
-            ya courier AWB enter karo.
-            Courier assign hone ke baad
-            latest Shiprocket movement
-            yahin update hogi.
+            Enter your order number or AWB and the phone number used at checkout.
+            We will verify the phone before showing tracking details.
           </p>
 
           <form
             onSubmit={
               handleSubmit
             }
-            className="mx-auto mt-8 flex max-w-2xl flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-3 shadow-sm sm:flex-row"
+            className="mx-auto mt-8 flex max-w-2xl flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm"
           >
-            <div className="flex min-w-0 flex-1 items-center rounded-2xl bg-slate-50 px-4">
+            <label className="flex min-w-0 items-center rounded-2xl bg-slate-50 px-4">
               <Search
                 size={19}
                 className="shrink-0 text-slate-400"
@@ -303,30 +392,82 @@ export default function TrackOrderPage() {
                 value={
                   trackingId
                 }
-                onChange={(
-                  event,
-                ) =>
-                  setTrackingId(
-                    event.target
-                      .value,
-                  )
-                }
-                placeholder="Example: KRN260821938133"
+                onChange={(event) => {
+                  setTrackingId(event.target.value);
+                  setOtpRequested(false);
+                  setVerificationProof("");
+                  setNotice("");
+                  setResult(null);
+                }}
+                aria-label="Order number or AWB"
+                placeholder="Order number or AWB"
                 autoComplete="off"
                 className="min-w-0 flex-1 bg-transparent px-3 py-3.5 text-sm font-semibold text-slate-900 outline-none placeholder:font-normal placeholder:text-slate-400"
               />
-            </div>
+            </label>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="rounded-2xl bg-[#922424] px-7 py-3.5 text-sm font-black text-white transition hover:bg-[#701a1a] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {loading
-                ? "Tracking..."
-                : "Track Order"}
-            </button>
+            <label className="block rounded-2xl bg-slate-50 px-4">
+              <span className="sr-only">Phone number used at checkout</span>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(event) => {
+                  setPhone(event.target.value);
+                  setOtpRequested(false);
+                  setVerificationProof("");
+                  setNotice("");
+                  setResult(null);
+                }}
+                autoComplete="tel"
+                inputMode="tel"
+                aria-label="Phone number used at checkout"
+                placeholder="Phone number used at checkout"
+                className="w-full bg-transparent px-1 py-3.5 text-sm font-semibold text-slate-900 outline-none placeholder:font-normal placeholder:text-slate-400"
+              />
+            </label>
+
+            {otpRequested && (
+              <label className="block rounded-2xl bg-slate-50 px-4">
+                <span className="sr-only">Verification code</span>
+                <input
+                  type="text"
+                  value={otp}
+                  onChange={(event) => setOtp(event.target.value)}
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  maxLength={8}
+                  aria-label="Verification code"
+                  placeholder="Enter verification code"
+                  className="w-full bg-transparent px-1 py-3.5 text-sm font-semibold text-slate-900 outline-none placeholder:font-normal placeholder:text-slate-400"
+                />
+              </label>
+            )}
+
+            {!otpRequested ? (
+              <button
+                type="button"
+                onClick={() => void requestVerificationCode()}
+                disabled={loading || !trackingId.trim() || !phone.trim()}
+                className="rounded-2xl bg-[#922424] px-7 py-3.5 text-sm font-black text-white transition hover:bg-[#701a1a] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {loading ? "Requesting..." : "Send verification code"}
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={loading || !otp.trim()}
+                className="rounded-2xl bg-[#922424] px-7 py-3.5 text-sm font-black text-white transition hover:bg-[#701a1a] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {loading ? "Verifying..." : "Verify and track"}
+              </button>
+            )}
           </form>
+
+          {notice && (
+            <p className="mx-auto mt-4 max-w-2xl rounded-xl bg-emerald-50 p-3 text-left text-sm text-emerald-800">
+              {notice}
+            </p>
+          )}
 
           {error && (
             <div className="mx-auto mt-4 flex max-w-2xl items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-left text-sm text-red-700">

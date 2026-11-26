@@ -15,7 +15,7 @@ type ShippingOrder = {
     pinCode: string;
   };
   items: Array<{ name: string; quantity: number; size: string; color: string }>;
-  pricing: { total: number; shippingCharge: number };
+  pricing: { total: number; shippingCharge: number; codCharge?: number };
   paymentMethod: "cod" | "prepaid";
   paymentStatus: string;
   orderStatus: string;
@@ -82,6 +82,26 @@ export default function AdminOrdersShippingPage() {
     }
   }
 
+  async function cancelOrder(orderId: string) {
+    if (!window.confirm("Cancel this order and restore its reserved stock?")) return;
+    setProcessingId(orderId);
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/admin/orders/${encodeURIComponent(orderId)}/cancel`,
+        { method: "POST" },
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Order cancellation failed.");
+      setMessage(data.alreadyCancelled ? "Order was already cancelled." : "Order cancelled and stock restored.");
+      await load();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Order cancellation failed.");
+    } finally {
+      setProcessingId("");
+    }
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-6xl">
@@ -106,14 +126,30 @@ export default function AdminOrdersShippingPage() {
                       {order.customer.addressLine1} {order.customer.addressLine2}, {order.customer.city}, {order.customer.state} - {order.customer.pinCode}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={Boolean(order.delhivery.awb) || processingId === order.id}
-                    onClick={() => void readyToPickup(order.id)}
-                    className="rounded-xl bg-[#922424] px-4 py-2 text-sm font-black text-white disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {processingId === order.id ? "Processing..." : "READY TO PICKUP"}
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={order.orderStatus === "cancelled" || Boolean(order.delhivery.awb) || processingId === order.id}
+                      onClick={() => void readyToPickup(order.id)}
+                      className="rounded-xl bg-[#922424] px-4 py-2 text-sm font-black text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {processingId === order.id ? "Processing..." : order.orderStatus === "cancelled" ? "CANCELLED" : "READY TO PICKUP"}
+                    </button>
+                    {order.orderStatus !== "cancelled" &&
+                      !["shipped", "out_for_delivery", "delivered", "returned"].includes(order.orderStatus) &&
+                      ((order.paymentMethod === "cod" &&
+                        order.paymentStatus !== "paid") ||
+                        order.paymentStatus === "refunded") && (
+                        <button
+                          type="button"
+                          disabled={processingId === order.id}
+                          onClick={() => void cancelOrder(order.id)}
+                          className="rounded-xl border border-red-300 px-4 py-2 text-sm font-black text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          CANCEL ORDER
+                        </button>
+                      )}
+                  </div>
                 </div>
                 <div className="mt-4 grid gap-3 text-sm text-slate-700 md:grid-cols-3">
                   <p><strong>Payment:</strong> {order.paymentMethod} / {order.paymentStatus}</p>
@@ -124,6 +160,7 @@ export default function AdminOrdersShippingPage() {
                   <p><strong>Label:</strong> {order.delhivery.labelStatus}</p>
                   <p><strong>Total:</strong> ₹{order.pricing.total}</p>
                   <p><strong>Shipping:</strong> ₹{order.pricing.shippingCharge}</p>
+                  {(order.pricing.codCharge ?? 0) > 0 && <p><strong>COD handling:</strong> ₹{order.pricing.codCharge}</p>}
                 </div>
                 {order.delhivery.lastError && (
                   <p className="mt-3 text-xs font-bold text-amber-700">{order.delhivery.lastError}</p>

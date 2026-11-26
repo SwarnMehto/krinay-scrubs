@@ -89,6 +89,32 @@ const collectionDetails: Record<
       "Functional pockets and healthcare-focused details designed to make everyday clinical work easier.",
   },
 
+  mandarin: {
+    title:
+      "Mandarin Collar Scrubs",
+
+    description:
+      "Krinay Mandarin Collar Scrubs are coming soon. This collection is not available to purchase yet.",
+
+    cardOneTitle:
+      "Distinctive Collar",
+
+    cardOneDescription:
+      "A refined Mandarin collar design is being prepared for the upcoming collection.",
+
+    cardTwoTitle:
+      "Comfort for Long Shifts",
+
+    cardTwoDescription:
+      "The planned range focuses on comfortable movement for demanding healthcare work.",
+
+    cardThreeTitle:
+      "Coming Soon",
+
+    cardThreeDescription:
+      "Availability and product details will be shared when the collection launches.",
+  },
+
   jogger: {
     title:
       "Jogger Scrubs",
@@ -191,7 +217,7 @@ export default async function ComingSoonPage({
     fallbackDetails;
 
   return (
-    <main className="min-h-[calc(100vh-90px)] bg-white">
+    <main className="min-h-[calc(100dvh-90px)] bg-white">
       {/* =====================================================
           HERO
       ===================================================== */}

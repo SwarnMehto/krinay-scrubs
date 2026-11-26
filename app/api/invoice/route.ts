@@ -482,6 +482,8 @@ export async function GET(
                 .shippingCharge,
             ),
 
+          codCharge: Number(order.pricing.codCharge ?? 0),
+
           gstRate: 5,
 
           gstIncluded,

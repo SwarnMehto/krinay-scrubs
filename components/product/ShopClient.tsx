@@ -41,6 +41,11 @@ type CollectionFilter =
   | "new-arrivals"
   | "bestsellers";
 
+type StyleFilter =
+  | ""
+  | "athletic"
+  | "v-neck";
+
 const categories: CategoryFilter[] = [
   "All",
   "Men",
@@ -191,6 +196,9 @@ export default function ShopClient({
   const [category, setCategory] =
     useState<CategoryFilter>("All");
 
+  const [styleFilter, setStyleFilter] =
+    useState<StyleFilter>("");
+
   const [
     selectedColour,
     setSelectedColour,
@@ -247,6 +255,9 @@ export default function ShopClient({
       searchParams.get("category") ??
       "";
 
+    const urlStyle =
+      searchParams.get("style") ?? "";
+
     const urlCollection =
       searchParams.get(
         "collection",
@@ -275,6 +286,12 @@ export default function ShopClient({
     } else {
       setCategory("All");
     }
+
+    setStyleFilter(
+      urlStyle === "athletic" || urlStyle === "v-neck"
+        ? urlStyle
+        : "",
+    );
 
     if (
       urlCollection ===
@@ -526,9 +543,13 @@ export default function ShopClient({
               product.category ===
                 category;
 
+            const matchesStyle =
+              !styleFilter ||
+              product.style === styleFilter;
+
             const matchesStock =
               !inStockOnly ||
-              product.inStock;
+              (product.inStock && product.stock > 0);
 
             /*
              * This is the key fix:
@@ -564,16 +585,21 @@ export default function ShopClient({
               collectionFilter ===
               "new-arrivals"
                 ? product.isNewArrival ===
-                  true
+                    true &&
+                  product.inStock &&
+                  product.stock > 0
                 : collectionFilter ===
                     "bestsellers"
                   ? product.isBestseller ===
-                    true
+                      true &&
+                    product.inStock &&
+                    product.stock > 0
                   : true;
 
             return (
               matchesSearch &&
               matchesCategory &&
+              matchesStyle &&
               matchesStock &&
               matchesColour &&
               matchesColourGroup &&
@@ -685,6 +711,7 @@ export default function ShopClient({
       products,
       search,
       category,
+      styleFilter,
       selectedColour,
       selectedColourGroup,
       sort,
@@ -695,6 +722,7 @@ export default function ShopClient({
   const clearFilters = () => {
     setSearch("");
     setCategory("All");
+    setStyleFilter("");
     setSelectedColour("");
     setSelectedColourGroup("");
     setSort("featured");
@@ -976,6 +1004,7 @@ export default function ShopClient({
       {(selectedColour ||
         selectedColourGroup ||
         category !== "All" ||
+        styleFilter ||
         collectionFilter) && (
         <div className="mt-6 flex flex-wrap items-center gap-3">
           <span className="text-sm font-semibold text-slate-500">
@@ -991,6 +1020,23 @@ export default function ShopClient({
               className="inline-flex items-center gap-2 rounded-full bg-slate-900 px-4 py-2 text-xs font-bold text-white"
             >
               {category}
+              <X size={14} />
+            </button>
+          )}
+
+          {styleFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                setStyleFilter("");
+                const params = new URLSearchParams(searchParams.toString());
+                params.delete("style");
+                const query = params.toString();
+                router.push(query ? `/shop?${query}` : "/shop");
+              }}
+              className="inline-flex items-center gap-2 rounded-full bg-[#922424] px-4 py-2 text-xs font-bold text-white"
+            >
+              {styleFilter === "v-neck" ? "Classic V-Neck" : "Athletic"}
               <X size={14} />
             </button>
           )}

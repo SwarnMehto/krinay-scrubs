@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 
 import { connectDatabase } from "@/lib/mongodb";
 import {
+  confirmPaidOrderAndReserveInventory,
   deductInventoryForOrder,
 } from "@/lib/inventory";
 import { safelyNotifyConfirmedOrder } from "@/lib/order-notifications";
@@ -278,7 +279,7 @@ export async function POST(
      */
     await connectDatabase();
 
-    const order =
+    let order =
       await Order.findById(
         krinayOrderId,
       );
@@ -294,6 +295,19 @@ export async function POST(
         {
           status: 404,
         },
+      );
+    }
+
+    if (
+      order.orderStatus === "cancelled" ||
+      order.paymentStatus === "refunded"
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "This order is no longer payable.",
+        },
+        { status: 409 },
       );
     }
 
@@ -518,9 +532,6 @@ export async function POST(
      * this point just because inventory or Shiprocket
      * has a problem.
      */
-    order.razorpayPaymentId =
-      razorpayPaymentId;
-
     /*
      * =====================================================
      * INVENTORY DEDUCTION
@@ -540,8 +551,10 @@ export async function POST(
      * -> selected Bottom - quantity
      */
     try {
-      await deductInventoryForOrder(
+      order =
+        await confirmPaidOrderAndReserveInventory(
         order,
+        razorpayPaymentId,
       );
     } catch (inventoryError) {
       /*
@@ -558,6 +571,9 @@ export async function POST(
         inventoryError instanceof Error
           ? inventoryError.message
           : "Insufficient inventory.";
+
+      order.razorpayPaymentId =
+        razorpayPaymentId;
 
       order.paymentStatus =
         "paid";
@@ -647,22 +663,6 @@ export async function POST(
      *
      * Exact inventory has now been successfully deducted.
      */
-    order.paymentStatus =
-      "paid";
-
-    order.orderStatus =
-      "confirmed";
-
-    /*
-     * Shiprocket order can now be created.
-     *
-     * Courier / AWB / pickup can remain manual.
-     */
-    order.shipmentApprovalStatus =
-      "pending";
-
-    await order.save();
-
     console.log(
       "[PAYMENT_VERIFY] Payment confirmed and inventory deducted:",
       {

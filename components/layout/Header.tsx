@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 
 import { useCart } from "@/hooks/useCart";
 import { useAuth } from "@/hooks/useAuth";
@@ -45,17 +46,25 @@ export default function Header() {
   const { user } = useAuth();
   const { wishlistCount } = useWishlist();
 
+  const pathname = usePathname();
+
   const [activeMenu, setActiveMenu] =
     useState<GenderSlug | null>(null);
 
-  const [mobileMenuOpen, setMobileMenuOpen] =
-    useState(false);
+  const [mobileMenuPathname, setMobileMenuPathname] =
+    useState<string | null>(null);
+
+  const mobileMenuOpen = mobileMenuPathname === pathname;
 
   const [mobileGenderOpen, setMobileGenderOpen] =
     useState<GenderSlug | null>(null);
 
   const [searchOpen, setSearchOpen] =
     useState(false);
+
+  const mobileMenuRef = useRef<HTMLElement | null>(null);
+  const mobileMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const mobileMenuCloseRef = useRef<HTMLButtonElement | null>(null);
 
   const closeTimerRef = useRef<
     ReturnType<typeof setTimeout> | null
@@ -99,11 +108,16 @@ export default function Header() {
     scrollPageToTop();
   };
 
-  const closeMobileMenu = () => {
-    setMobileMenuOpen(false);
+  const openMobileMenu = () => {
     setMobileGenderOpen(null);
     setSearchOpen(false);
-    scrollPageToTop();
+    setMobileMenuPathname(pathname);
+  };
+
+  const closeMobileMenu = () => {
+    setMobileMenuPathname(null);
+    setMobileGenderOpen(null);
+    setSearchOpen(false);
   };
 
   useEffect(() => {
@@ -114,6 +128,69 @@ export default function Header() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!mobileMenuOpen) {
+      return;
+    }
+
+    const menuTrigger = mobileMenuTriggerRef.current;
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    mobileMenuCloseRef.current?.focus();
+
+    const handleMenuKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMobileMenuPathname(null);
+        setMobileGenderOpen(null);
+        setSearchOpen(false);
+        return;
+      }
+
+      if (event.key !== "Tab" || !mobileMenuRef.current) {
+        return;
+      }
+
+      const focusable = Array.from(
+        mobileMenuRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      if (!first || !last) {
+        event.preventDefault();
+        mobileMenuRef.current.focus();
+        return;
+      }
+
+      if (
+        event.shiftKey &&
+        (document.activeElement === first ||
+          !mobileMenuRef.current.contains(document.activeElement))
+      ) {
+        event.preventDefault();
+        last.focus();
+      } else if (
+        !event.shiftKey &&
+        (document.activeElement === last ||
+          !mobileMenuRef.current.contains(document.activeElement))
+      ) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleMenuKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.removeEventListener("keydown", handleMenuKeyDown);
+      menuTrigger?.focus();
+    };
+  }, [mobileMenuOpen]);
+
   return (
     <>
       <header
@@ -121,13 +198,16 @@ export default function Header() {
         onMouseEnter={cancelScheduledClose}
         onMouseLeave={scheduleCloseDesktopMenu}
       >
-        <div className="mx-auto flex min-h-[94px] max-w-[1450px] items-center gap-3 px-4 sm:px-6 lg:gap-5 lg:px-8">
+        <div className="mx-auto flex min-h-[64px] max-w-[1450px] items-center gap-2 px-4 sm:px-6 lg:gap-5 lg:px-8 lg:min-h-[94px]">
           {/* Mobile menu button */}
           <button
             type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            className="rounded-full p-2 text-black transition hover:bg-[#fff4f4] hover:text-[#922424] lg:hidden"
+            onClick={openMobileMenu}
+            ref={mobileMenuTriggerRef}
+            className="flex h-11 w-11 items-center justify-center rounded-full text-black transition hover:bg-[#fff4f4] hover:text-[#922424] xl:hidden"
             aria-label="Open navigation menu"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="krinay-mobile-navigation"
           >
             <Menu size={23} />
           </button>
@@ -137,7 +217,7 @@ export default function Header() {
             href="/"
             scroll
             onClick={handleDesktopNavigation}
-            className="flex h-[90px] w-[80px] shrink-0 items-center justify-center overflow-hidden"
+            className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden lg:h-[90px] lg:w-[80px]"
           >
             <Image
               src="/images/logo.png"
@@ -145,12 +225,15 @@ export default function Header() {
               width={80}
               height={90}
               priority
-              className="h-[90px] w-[80px] object-contain"
+              className="h-14 w-14 object-contain lg:h-[90px] lg:w-[80px]"
             />
           </Link>
 
           {/* Desktop navigation */}
-          <nav className="hidden flex-1 items-center gap-1 lg:flex">
+          <nav
+            aria-label="Main navigation"
+            className="hidden min-w-0 flex-1 items-center gap-1 xl:flex"
+          >
             <Link
               href="/"
               scroll
@@ -196,12 +279,30 @@ export default function Header() {
             })}
 
             <Link
+              href="/category/lab-coats"
+              scroll
+              onClick={handleDesktopNavigation}
+              className="rounded-full px-3 py-3 text-sm font-semibold text-black transition hover:bg-[#fff4f4] hover:text-[#922424]"
+            >
+              Lab Coats
+            </Link>
+
+            <Link
               href="/about"
               scroll
               onClick={handleDesktopNavigation}
               className="rounded-full px-4 py-3 text-sm font-semibold text-black transition hover:bg-[#fff4f4] hover:text-[#922424]"
             >
               About Us
+            </Link>
+
+            <Link
+              href="/scrubs#faqs"
+              scroll
+              onClick={handleDesktopNavigation}
+              className="rounded-full px-3 py-3 text-sm font-semibold text-black transition hover:bg-[#fff4f4] hover:text-[#922424]"
+            >
+              FAQ
             </Link>
 
             <Link
@@ -232,7 +333,7 @@ export default function Header() {
                 onClick={handleDesktopNavigation}
                 className="rounded-full px-3 py-2 text-xs font-bold text-black transition hover:bg-[#fff4f4] hover:text-[#922424]"
               >
-                Bulk Order
+                Group Orders
               </Link>
             </div>
 
@@ -242,7 +343,7 @@ export default function Header() {
                 setSearchOpen((current) => !current);
                 closeDesktopMenu();
               }}
-              className="rounded-full p-2.5 text-black transition hover:bg-[#fff4f4] hover:text-[#922424]"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-black transition hover:bg-[#fff4f4] hover:text-[#922424]"
               aria-label="Search products"
             >
               <Search size={20} />
@@ -285,7 +386,7 @@ export default function Header() {
               href="/cart"
               scroll
               onClick={handleDesktopNavigation}
-              className="relative rounded-full p-2.5 text-black transition hover:bg-[#fff4f4] hover:text-[#922424]"
+              className="relative flex h-11 w-11 items-center justify-center rounded-full text-black transition hover:bg-[#fff4f4] hover:text-[#922424]"
               aria-label={`Shopping cart with ${cartCount} items`}
             >
               <ShoppingBag size={21} />
@@ -320,7 +421,7 @@ export default function Header() {
                 type="search"
                 name="search"
                 placeholder="Search medical scrubs..."
-                className="w-full bg-transparent px-3 py-3 text-sm text-black outline-none placeholder:text-black/45"
+                className="w-full min-w-0 bg-transparent px-3 py-3 text-base text-black outline-none placeholder:text-black/45"
               />
 
               <button
@@ -346,7 +447,7 @@ export default function Header() {
 
       {/* Mobile menu */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-[80] lg:hidden">
+        <div className="fixed inset-0 z-[80] xl:hidden">
           <button
             type="button"
             onClick={closeMobileMenu}
@@ -354,39 +455,48 @@ export default function Header() {
             aria-label="Close navigation overlay"
           />
 
-          <aside className="relative h-full w-[88%] max-w-sm overflow-y-auto bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#eadada] px-5">
+          <aside
+            ref={mobileMenuRef}
+            id="krinay-mobile-navigation"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Krinay navigation"
+            tabIndex={-1}
+            className="mobile-drawer relative h-[100dvh] w-[min(86vw,360px)] max-w-full overflow-y-auto overscroll-contain bg-white shadow-2xl"
+          >
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#eadada] bg-white px-4">
               <Link
                 href="/"
                 scroll
                 onClick={closeMobileMenu}
-                className="flex h-[90px] w-[80px] items-center justify-center overflow-hidden"
+                className="flex h-14 w-14 items-center justify-center overflow-hidden"
               >
                 <Image
                   src="/images/logo.png"
                   alt="Krinay Scrubs"
                   width={80}
                   height={90}
-                  className="h-[90px] w-[80px] object-contain"
+                  className="h-14 w-14 object-contain"
                 />
               </Link>
 
               <button
                 type="button"
                 onClick={closeMobileMenu}
-                className="rounded-full p-2 text-black transition hover:bg-[#fff4f4] hover:text-[#922424]"
+                ref={mobileMenuCloseRef}
+                className="flex h-11 w-11 items-center justify-center rounded-full text-black transition hover:bg-[#fff4f4] hover:text-[#922424]"
                 aria-label="Close navigation menu"
               >
                 <X size={24} />
               </button>
             </div>
 
-            <nav className="p-5">
+            <nav aria-label="Mobile navigation" className="p-4">
               <Link
                 href="/"
                 scroll
                 onClick={closeMobileMenu}
-                className="block border-b border-[#eadada] py-4 text-base font-bold text-black"
+                className="flex min-h-12 items-center border-b border-[#eadada] py-3 text-lg font-bold text-black"
               >
                 Home
               </Link>
@@ -414,7 +524,7 @@ export default function Header() {
                             isOpen ? null : gender,
                           )
                         }
-                        className="flex w-full items-center justify-between py-4 text-left text-base font-bold text-black"
+                        className="flex min-h-12 w-full items-center justify-between py-3 text-left text-lg font-bold text-black"
                         aria-expanded={isOpen}
                       >
                         {section.label}
@@ -494,49 +604,65 @@ export default function Header() {
               )}
 
               <Link
+                href="/category/lab-coats"
+                scroll
+                onClick={closeMobileMenu}
+                className="flex min-h-12 items-center border-b border-[#eadada] py-3 text-lg font-bold text-black"
+              >
+                Lab Coats
+              </Link>
+
+              <Link
+                href="/bulk-order"
+                scroll
+                onClick={closeMobileMenu}
+                className="flex min-h-12 items-center border-b border-[#eadada] py-3 text-lg font-bold text-black"
+              >
+                Group Orders
+              </Link>
+
+              <Link
                 href="/about"
                 scroll
                 onClick={closeMobileMenu}
-                className="block border-b border-[#eadada] py-4 text-base font-bold text-black"
+                className="flex min-h-12 items-center border-b border-[#eadada] py-3 text-lg font-bold text-black"
               >
                 About Us
+              </Link>
+
+              <Link
+                href="/scrubs#faqs"
+                scroll
+                onClick={closeMobileMenu}
+                className="flex min-h-12 items-center border-b border-[#eadada] py-3 text-lg font-bold text-black"
+              >
+                FAQ
               </Link>
 
               <Link
                 href="/contact"
                 scroll
                 onClick={closeMobileMenu}
-                className="block border-b border-[#eadada] py-4 text-base font-bold text-black"
+                className="flex min-h-12 items-center border-b border-[#eadada] py-3 text-lg font-bold text-black"
               >
                 Contact Us
               </Link>
 
-              <div className="mt-5 grid grid-cols-2 gap-3">
-                <Link
-                  href="/track-order"
-                  scroll
-                  onClick={closeMobileMenu}
-                  className="rounded-xl border border-[#eadada] px-3 py-3 text-center text-xs font-bold text-black transition hover:border-[#922424] hover:text-[#922424]"
-                >
-                  Track Order
-                </Link>
-
-                <Link
-                  href="/bulk-order"
-                  scroll
-                  onClick={closeMobileMenu}
-                  className="rounded-xl bg-[#922424] px-3 py-3 text-center text-xs font-bold text-white transition hover:bg-[#701a1a]"
-                >
-                  Bulk Order
-                </Link>
-              </div>
+              <Link
+                href="/track-order"
+                scroll
+                onClick={closeMobileMenu}
+                className="mt-4 flex min-h-12 items-center border-b border-[#eadada] py-3 text-lg font-bold text-black"
+              >
+                Track Order
+              </Link>
 
               <div className="mt-3 grid grid-cols-2 gap-3">
                 <Link
                   href="/wishlist"
                   scroll
                   onClick={closeMobileMenu}
-                  className="flex items-center justify-center gap-2 rounded-xl border border-[#eadada] px-3 py-3 text-xs font-bold text-black"
+                  className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#eadada] px-3 py-3 text-xs font-bold text-black"
                 >
                   <Heart size={16} />
                   Wishlist{wishlistCount > 0 ? ` (${wishlistCount})` : ""}
@@ -546,12 +672,21 @@ export default function Header() {
                   href="/account"
                   scroll
                   onClick={closeMobileMenu}
-                  className="flex items-center justify-center gap-2 rounded-xl border border-[#eadada] px-3 py-3 text-xs font-bold text-black"
+                  className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#eadada] px-3 py-3 text-xs font-bold text-black"
                 >
                   <UserRound size={16} />
                   {user ? "My Account" : "Login / Account"}
                 </Link>
               </div>
+
+              <Link
+                href="/shop"
+                scroll
+                onClick={closeMobileMenu}
+                className="mt-4 flex min-h-12 w-full items-center justify-center rounded-full bg-[#922424] px-5 py-3 text-base font-bold text-white transition hover:bg-[#701a1a]"
+              >
+                Shop Now
+              </Link>
             </nav>
           </aside>
         </div>
@@ -584,7 +719,7 @@ function DesktopMegaMenu({
         absolute
         left-1/2
         top-full
-        w-[min(980px,calc(100vw-40px))]
+        w-[min(980px,calc(100%_-_40px))]
         -translate-x-1/2
         overflow-hidden
         rounded-b-xl

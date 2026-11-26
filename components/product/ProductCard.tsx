@@ -4,6 +4,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { Heart, Star } from "lucide-react";
 
+import { useInventory } from "@/context/InventoryContext";
+import { hasProductInventoryStock } from "@/lib/inventory-availability";
+import { isProductComingSoon } from "@/lib/product-availability";
 import type { Product } from "@/types/product";
 
 type ProductCardProps = {
@@ -242,6 +245,8 @@ function getScrubCardPricing(product: Product) {
 export default function ProductCard({
   product,
 }: ProductCardProps) {
+  const inventoryState = useInventory();
+
   /* =======================================================
      PRODUCT IMAGES
      ======================================================= */
@@ -293,19 +298,22 @@ export default function ProductCard({
       ?.trim()
       .toLowerCase() ?? "";
 
-  const isComingSoon =
-    normalizedBadge === "coming soon" ||
-    product.tags?.some(
-      (tag) =>
-        tag
-          .trim()
-          .toLowerCase() ===
-        "coming soon",
-    ) === true;
+  const isComingSoon = isProductComingSoon(product);
+
+  const inventoryUnavailable =
+    product.productType === "scrub" &&
+    (inventoryState.status === "error" ||
+      (inventoryState.status === "ready" &&
+        !hasProductInventoryStock(
+          inventoryState.inventory,
+          product.id,
+          product.colors.slice(0, 1),
+        )));
 
   const isUnavailable =
     !product.inStock ||
-    product.stock <= 0;
+    product.stock <= 0 ||
+    inventoryUnavailable;
 
   const displayBadge =
     isComingSoon
@@ -491,8 +499,8 @@ export default function ProductCard({
             top-3
             z-30
             flex
-            h-10
-            w-10
+            h-11
+            w-11
             items-center
             justify-center
             rounded-full
@@ -529,16 +537,15 @@ export default function ProductCard({
               (max-width: 1024px) 33vw,
               25vw
             "
-            className="
-              object-cover
-              object-top
+            className={`
+              ${isComingSoon ? "object-contain object-center" : "object-cover object-top"}
               opacity-100
               transition-all
               duration-500
               ease-in-out
               group-hover:scale-[1.02]
               group-hover:opacity-0
-            "
+            `}
           />
 
           {/* =================================================
@@ -556,15 +563,14 @@ export default function ProductCard({
                 (max-width: 1024px) 33vw,
                 25vw
               "
-              className="
-                object-cover
-                object-top
+              className={`
+                ${isComingSoon ? "object-contain object-center" : "object-cover object-top"}
                 opacity-0
                 transition-all
                 duration-500
                 ease-in-out
                 group-hover:opacity-100
-              "
+              `}
             />
           )}
 

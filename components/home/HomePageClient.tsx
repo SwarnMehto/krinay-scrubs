@@ -20,7 +20,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 import ProductCard from "@/components/product/ProductCard";
 import {
@@ -32,6 +31,7 @@ import {
   homeCollections,
   homeTestimonials,
 } from "@/data/homepage";
+import { getHomeProductCollections } from "@/lib/home-product-collections";
 import type { Product } from "@/types/product";
 
 const trustBenefits = [
@@ -152,116 +152,8 @@ export default function HomePageClient() {
   const scrubProducts = products.filter(
     (product) => product.category !== "Lab Coats",
   );
-
-const newArrivalScrubs = [
-  // =========================
-  // MEN'S SCRUBS
-  // =========================
-
-  // Men's Wine
-  scrubProducts.find((product) => {
-    const slug = product.slug?.trim().toLowerCase();
-
-    return (
-      slug === "mens-athletic-scrub-set-wine" ||
-      (
-        product.category === "Men" &&
-        slug.includes("mens-athletic-scrub") &&
-        slug.includes("wine")
-      )
-    );
-  }),
-
-  // Men's Mediterranean Olive
-  scrubProducts.find((product) => {
-    const slug = product.slug?.trim().toLowerCase();
-
-    return (
-      slug === "mens-athletic-scrub-set-mediterranean-olive" ||
-      (
-        product.category === "Men" &&
-        slug.includes("mens-athletic-scrub") &&
-        (
-          slug.includes("mediterranean-olive") ||
-          slug.includes("olive")
-        )
-      )
-    );
-  }),
-
-  // Men's Black
-  scrubProducts.find((product) => {
-    const slug = product.slug?.trim().toLowerCase();
-
-    return (
-      slug === "mens-athletic-scrub-set-black" ||
-      (
-        product.category === "Men" &&
-        slug.includes("mens-athletic-scrub") &&
-        slug.includes("black")
-      )
-    );
-  }),
-
-  // =========================
-  // WOMEN'S SCRUBS
-  // =========================
-
-  // Women's Airforce Blue
-  scrubProducts.find((product) => {
-    const slug = product.slug?.trim().toLowerCase();
-
-    return (
-      slug === "womens-athletic-scrub-set-airforce-blue" ||
-      (
-        product.category === "Women" &&
-        slug.includes("womens-athletic-scrub") &&
-        slug.includes("airforce-blue")
-      )
-    );
-  }),
-
-  // Women's Wine
-  scrubProducts.find((product) => {
-    const slug = product.slug?.trim().toLowerCase();
-
-    return (
-      slug === "womens-athletic-scrub-set-wine" ||
-      (
-        product.category === "Women" &&
-        slug.includes("womens-athletic-scrub") &&
-        slug.includes("wine")
-      )
-    );
-  }),
-
-  // Women's Mediterranean Olive
-  scrubProducts.find((product) => {
-    const slug = product.slug?.trim().toLowerCase();
-
-    return (
-      slug === "womens-athletic-scrub-set-mediterranean-olive" ||
-      (
-        product.category === "Women" &&
-        slug.includes("womens-athletic-scrub") &&
-        (
-          slug.includes("mediterranean-olive") ||
-          slug.includes("olive")
-        )
-      )
-    );
-  }),
-].filter((product): product is Product => Boolean(product));
-
-  const newArrivalLabCoats = products
-    .filter((product) => product.category === "Lab Coats")
-    .slice(0, 2);
-
-  // Final New Arrivals
-  const newArrivals = [
-    ...newArrivalScrubs,
-    ...newArrivalLabCoats,
-  ];
+  const { newLaunchProducts, newArrivals } =
+    getHomeProductCollections(products);
 
   const bestsellers = [...scrubProducts]
     .sort((firstProduct, secondProduct) => {
@@ -289,6 +181,14 @@ const newArrivalScrubs = [
       />
 
       <CollectionSection />
+
+      <ProductSection
+        eyebrow="Just Dropped"
+        title="New Launch"
+        description="Discover newly launched designs from the Krinay catalog."
+        href="/shop?collection=new-arrivals"
+        products={newLaunchProducts}
+      />
 
       <ProductSection
         eyebrow="Just Dropped"
@@ -335,6 +235,8 @@ const newArrivalScrubs = [
       <TestimonialsSection />
 
       <CommunitySection />
+
+      <MobilePurchaseBar />
     </>
   );
 }
@@ -375,77 +277,84 @@ function HeroSection() {
   const [currentSlide, setCurrentSlide] = useState(0);
 
   useEffect(() => {
-    const intervalId = window.setInterval(() => {
-      setCurrentSlide((previousSlide) =>
-        (previousSlide + 1) % heroImages.length,
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        return;
+      }
+
+      const intervalId = window.setInterval(
+        () => {
+          setCurrentSlide((previousSlide) =>
+            (previousSlide + 1) % heroImages.length,
+          );
+        },
+        4000,
       );
-    }, 4000);
 
     return () => window.clearInterval(intervalId);
   }, [heroImages.length]);
 
   return (
     <section className="relative overflow-hidden bg-[#fff7f7]">
-      <div className="absolute -left-24 top-10 h-72 w-72 rounded-full bg-[#922424]/10 blur-3xl" />
-      <div className="absolute -right-20 bottom-0 h-80 w-80 rounded-full bg-[#922424]/10 blur-3xl" />
+      <div className="pointer-events-none absolute -left-16 top-10 h-48 w-48 rounded-full bg-[#922424]/10 blur-xl sm:-left-24 sm:h-72 sm:w-72 sm:blur-3xl" />
+      <div className="pointer-events-none absolute -right-12 bottom-0 h-52 w-52 rounded-full bg-[#922424]/10 blur-xl sm:-right-20 sm:h-80 sm:w-80 sm:blur-3xl" />
 
-      <div className="relative mx-auto grid min-h-[560px] max-w-7xl items-center gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[0.92fr_1.08fr] lg:px-8 lg:py-10">
-        <div>
-          <span className="inline-flex items-center rounded-full border border-[#e7cece] bg-white px-6 py-3 text-sm font-black uppercase tracking-[0.2em] text-[#922424] shadow-sm sm:text-base">
+      <div className="page-gutter relative mx-auto grid min-h-0 max-w-7xl items-center gap-4 py-4 md:min-h-[560px] md:grid-cols-[0.92fr_1.08fr] md:gap-8 md:py-8 lg:py-10">
+        <div className="min-w-0">
+          <span className="inline-flex max-w-full flex-wrap items-center rounded-full border border-[#e7cece] bg-white px-4 py-2 text-[11px] font-black uppercase tracking-[0.08em] text-[#922424] shadow-sm sm:px-6 sm:py-3 sm:text-base sm:tracking-[0.2em]">
             For the warriors like you
           </span>
 
-          <h1 className="mt-7 max-w-2xl text-4xl font-black leading-[1.05] tracking-tight text-black sm:text-5xl lg:text-7xl">
+          <h1 className="mt-3 max-w-2xl min-w-0 break-words text-[clamp(2rem,calc(7vw+0.5rem),4rem)] font-black leading-[1.05] tracking-tight text-black sm:mt-7 sm:text-5xl lg:text-7xl">
             Scrubs engineered for
             <span className="block text-[#922424]">long shifts.</span>
           </h1>
 
-          <p className="mt-6 max-w-xl text-base leading-8 text-black/65 sm:text-lg">
+          <p className="mt-2 max-w-xl min-w-0 text-base leading-6 text-black/65 sm:mt-6 sm:text-lg sm:leading-8">
             Discover professional medical scrubs built for comfort, movement
             and confidence throughout demanding healthcare shifts.
           </p>
 
-          <div className="mt-9 flex flex-row flex-nowrap gap-2 sm:gap-3">
+          <div className="mt-4 grid grid-cols-1 gap-2 min-[412px]:grid-cols-2 sm:mt-9 sm:gap-3">
             <Link
               href="/shop?category=Women"
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#922424] px-4 py-3 text-xs font-black text-white transition hover:bg-[#701a1a] sm:px-5 sm:py-3 sm:text-sm"
+              className="flex min-h-[52px] min-w-0 items-center justify-center gap-2 rounded-full bg-[#922424] px-3 py-3 text-center text-base font-black leading-tight text-white transition hover:bg-[#701a1a]"
             >
               Shop For Her
-              <ArrowRight size={18} />
+              <ArrowRight size={18} className="hidden shrink-0 sm:block" />
             </Link>
 
             <Link
               href="/shop?category=Men"
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border-2 border-black bg-white px-4 py-3 text-xs font-black text-black transition hover:border-[#922424] hover:text-[#922424] sm:px-5 sm:py-3 sm:text-sm"
+              className="flex min-h-[52px] min-w-0 items-center justify-center gap-2 rounded-full border-2 border-black bg-white px-3 py-3 text-center text-base font-black leading-tight text-black transition hover:border-[#922424] hover:text-[#922424]"
             >
               Shop For Him
-              <ArrowRight size={18} />
+              <ArrowRight size={18} className="hidden shrink-0 sm:block" />
             </Link>
 
             <Link
               href="/shop?category=Lab%20Coats"
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border-2 border-[#922424] bg-[#fff7f7] px-4 py-3 text-xs font-black text-[#922424] transition hover:bg-[#922424] hover:text-white sm:px-5 sm:py-3 sm:text-sm"
+              className="col-span-full flex min-h-[52px] min-w-0 items-center justify-center gap-2 rounded-full border-2 border-[#922424] bg-[#fff7f7] px-4 py-3 text-center text-base font-black leading-tight text-[#922424] transition hover:bg-[#922424] hover:text-white"
             >
               Doctors Lab Coats
-              <ArrowRight size={18} />
+              <ArrowRight size={18} className="shrink-0" />
             </Link>
           </div>
 
-          <div className="mt-9 flex flex-wrap gap-x-7 gap-y-3 text-sm font-semibold text-black/65">
-            <span className="flex items-center gap-2">
-              <BadgeCheck size={18} className="text-[#922424]" />
+          <div className="mt-4 grid grid-cols-1 gap-3 text-sm font-semibold text-black/65 min-[400px]:grid-cols-2 sm:mt-9">
+            <span className="flex min-w-0 items-start gap-2">
+              <BadgeCheck size={18} className="shrink-0 text-[#922424]" />
               Premium-quality fabric
             </span>
 
-            <span className="flex items-center gap-2">
-              <RefreshCcw size={18} className="text-[#922424]" />
+            <span className="flex min-w-0 items-start gap-2">
+              <RefreshCcw size={18} className="shrink-0 text-[#922424]" />
               Easy order assistance
             </span>
           </div>
         </div>
 
-        <div className="relative">
-          <div className="relative min-h-[500px] overflow-hidden rounded-[2.5rem] bg-[#ead7d7] shadow-2xl shadow-[#922424]/10 sm:min-h-[570px]">
+        <div className="relative min-w-0">
+          <div className="relative aspect-[4/3] min-h-[300px] w-full overflow-hidden rounded-[1.5rem] bg-[#ead7d7] shadow-xl shadow-[#922424]/10 sm:aspect-[16/10] sm:min-h-[420px] sm:rounded-[2rem] md:aspect-auto md:min-h-[500px] lg:min-h-[570px]">
             {heroImages.map((heroImage, index) => (
               <div
                 key={heroImage.src}
@@ -459,7 +368,7 @@ function HeroSection() {
                   src={heroImage.src}
                   alt={heroImage.alt}
                   fallback={`Add hero image ${index + 1}`}
-                  className="object-cover object-center"
+                  className="object-contain object-center md:object-cover"
                   priority={index === 0}
                 />
               </div>
@@ -482,32 +391,37 @@ function HeroSection() {
                   type="button"
                   onClick={() => setCurrentSlide(index)}
                   aria-label={`Show hero slide ${index + 1}`}
-                  className={`h-2.5 rounded-full border border-white/70 transition-all duration-300 ${
+                  className="flex h-11 min-w-11 items-center justify-center rounded-full"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`h-2.5 rounded-full border border-white/70 transition-all duration-300 ${
                     currentSlide === index
                       ? "w-8 bg-white"
                       : "w-2.5 bg-white/40 hover:bg-white/70"
-                  }`}
-                />
+                    }`}
+                  />
+                </button>
               ))}
             </div>
           </div>
 
-          <div className="absolute -bottom-5 -left-3 z-30 rounded-2xl border border-[#eadada] bg-white p-4 shadow-xl sm:-left-8 sm:p-5">
+          <div className="absolute bottom-3 left-3 right-3 z-30 max-w-[calc(100%-24px)] rounded-2xl border border-[#eadada] bg-white p-3 shadow-xl sm:left-4 sm:right-auto sm:max-w-[320px] sm:p-5">
             <div className="flex items-center gap-3">
               <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#fff0f0] text-[#922424]">
                 <Users size={21} />
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs font-semibold text-black/50">Made for</p>
-                <p className="text-sm font-black text-black">
+                <p className="break-words text-sm font-black text-black">
                   Doctors, Nurses and all the health care professionals
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="absolute -right-3 top-8 z-30 rounded-2xl bg-[#922424] p-4 text-white shadow-xl sm:-right-7 sm:p-5">
+          <div className="absolute right-3 top-3 z-30 rounded-2xl bg-[#922424] p-3 text-white shadow-xl sm:right-4 sm:top-8 sm:p-5">
             <p className="text-xs font-semibold text-white/75">
               Available sizes
             </p>
@@ -522,7 +436,7 @@ function HeroSection() {
 function TrustStrip() {
   return (
     <section className="border-y border-[#eadada] bg-white">
-      <div className="mx-auto grid max-w-7xl divide-y divide-[#eadada] px-4 sm:px-6 md:grid-cols-2 md:divide-x md:divide-y-0 lg:grid-cols-4 lg:px-8">
+      <div className="page-gutter mx-auto grid max-w-7xl divide-y divide-[#eadada] md:grid-cols-2 md:divide-x md:divide-y-0 lg:grid-cols-4">
         {trustBenefits.map((benefit) => {
           const Icon = benefit.icon;
 
@@ -560,7 +474,7 @@ function ShopByColourSection({
   onGenderChange: (gender: "Women" | "Men") => void;
 }) {
   return (
-    <section className="bg-white px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+    <section className="page-gutter bg-white py-16 lg:py-20">
       <div className="mx-auto max-w-7xl">
         <SectionHeading
           eyebrow="Find your colour"
@@ -749,7 +663,7 @@ function ClassicVNeckColourCard({
 
 function CollectionSection() {
   return (
-    <section className="bg-[#fff7f7] px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+    <section className="page-gutter bg-[#fff7f7] py-16 lg:py-20">
       <div className="mx-auto max-w-7xl">
         <SectionHeading
           eyebrow="Shop by collection"
@@ -822,7 +736,7 @@ function ProductSection({
 
   return (
     <section
-      className={`px-4 py-16 sm:px-6 lg:px-8 lg:py-20 ${
+      className={`page-gutter py-16 lg:py-20 ${
         background === "soft" ? "bg-[#fff7f7]" : "bg-white"
       }`}
     >
@@ -835,7 +749,7 @@ function ProductSection({
           linkLabel="View All"
         />
 
-        <div className="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-6 lg:grid-cols-4">
           {sectionProducts.map((product) => (
             <ProductCard key={product.id} product={product} />
           ))}
@@ -847,7 +761,7 @@ function ProductSection({
 
 function BusinessServicesSection() {
   return (
-    <section className="bg-white px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+    <section className="page-gutter bg-white py-16 lg:py-20">
       <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-2">
         <Link
           href="/bulk-order"
@@ -959,7 +873,7 @@ function WhyKrinaySection() {
   ];
 
   return (
-    <section className="bg-black px-4 py-16 text-white sm:px-6 lg:px-8 lg:py-20">
+    <section className="page-gutter bg-black py-16 text-white lg:py-20">
       <div className="mx-auto max-w-7xl">
         <div className="max-w-2xl">
           <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#d99b9b]">
@@ -1003,7 +917,7 @@ function WhyKrinaySection() {
 // =========================
 function InstitutionsServedSection() {
   return (
-    <section className="overflow-hidden border-y border-[#eadada]/70 bg-[#fbf8f2] px-4 py-14 sm:px-6 sm:py-16 lg:px-8 lg:py-20">
+    <section className="page-gutter overflow-hidden border-y border-[#eadada]/70 bg-[#fbf8f2] py-14 sm:py-16 lg:py-20">
       <div className="mx-auto max-w-7xl">
         <header className="mx-auto max-w-3xl text-center">
           <p className="inline-flex items-center gap-2 text-[11px] font-black uppercase tracking-[0.18em] text-[#922424] sm:text-xs">
@@ -1030,7 +944,7 @@ function InstitutionsServedSection() {
 
           <div className="mx-auto mt-8 max-w-full rounded-2xl border border-[#eadada] bg-white/75 py-2 shadow-sm sm:mt-10 sm:py-3">
             <div
-              className="institutions-marquee max-w-full overflow-x-auto overscroll-x-contain touch-pan-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              className="institutions-marquee max-w-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain touch-pan-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               role="region"
               aria-label="Institutions served"
               tabIndex={0}
@@ -1045,7 +959,7 @@ function InstitutionsServedSection() {
                     {institutionsServed.map((institution, index) => (
                       <div
                         key={`${copyIndex}-${institution}-${index}`}
-                        className="flex shrink-0 items-center gap-3 sm:gap-4"
+                        className="flex shrink-0 snap-start items-center gap-3 sm:gap-4"
                       >
                         <span className="whitespace-nowrap rounded-full border border-[#922424]/25 bg-[#fbf8f2] px-4 py-2.5 text-[13px] font-bold text-slate-900 transition-colors hover:border-[#922424]/60 sm:px-5 sm:py-3 sm:text-sm">
                           {institution}
@@ -1140,7 +1054,7 @@ function FeaturedReelsSection() {
   };
 
   return (
-    <section className="overflow-hidden bg-white px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+    <section className="page-gutter overflow-hidden bg-white py-16 lg:py-20">
       <div className="mx-auto max-w-7xl">
         <SectionHeading
           eyebrow="INSTAGRAM"
@@ -1154,7 +1068,7 @@ function FeaturedReelsSection() {
             onClick={() => scrollReels(-1)}
             disabled={reelsAtStart}
             aria-label="Show previous Instagram Reels"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-[#922424]/20 bg-white text-[#922424] transition hover:bg-[#922424] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-[#922424]/20 bg-white text-[#922424] transition hover:bg-[#922424] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ChevronLeft size={20} />
           </button>
@@ -1163,7 +1077,7 @@ function FeaturedReelsSection() {
             onClick={() => scrollReels(1)}
             disabled={reelsAtEnd}
             aria-label="Show next Instagram Reels"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-[#922424]/20 bg-white text-[#922424] transition hover:bg-[#922424] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-[#922424]/20 bg-white text-[#922424] transition hover:bg-[#922424] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ChevronRight size={20} />
           </button>
@@ -1212,7 +1126,7 @@ function FeaturedReelsSection() {
 
 function TestimonialsSection() {
   return (
-    <section className="bg-[#fff7f7] px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+    <section className="page-gutter bg-[#fff7f7] py-16 lg:py-20">
       <div className="mx-auto max-w-7xl">
         <SectionHeading
           eyebrow="Healthcare community"
@@ -1258,7 +1172,7 @@ function TestimonialsSection() {
 
 function CommunitySection() {
   return (
-    <section className="bg-white px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+    <section className="page-gutter bg-white py-16 lg:py-20">
       <div className="mx-auto max-w-7xl">
         <SectionHeading
           eyebrow="Krinay community"
@@ -1291,6 +1205,27 @@ function CommunitySection() {
         </div>
       </div>
     </section>
+  );
+}
+
+function MobilePurchaseBar() {
+  return (
+    <div className="mobile-home-cta fixed inset-x-0 bottom-0 z-[60] grid grid-cols-2 gap-3 border-t border-[#eadada] bg-white px-4 pt-2 shadow-[0_-8px_24px_rgba(0,0,0,0.08)] md:hidden">
+      <Link
+        href="/shop"
+        className="flex min-h-12 items-center justify-center rounded-full bg-[#922424] px-4 text-base font-bold text-white"
+      >
+        Shop Now
+      </Link>
+      <a
+        href="https://wa.me/919599443877?text=Hi%20Krinay%2C%20I%20need%20help%20choosing%20scrubs."
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex min-h-12 items-center justify-center rounded-full border border-[#922424] bg-white px-4 text-base font-bold text-[#922424]"
+      >
+        WhatsApp
+      </a>
+    </div>
   );
 }
 

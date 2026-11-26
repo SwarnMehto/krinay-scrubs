@@ -72,6 +72,7 @@ type InvoiceData = {
     discount: number;
     taxableValue: number;
     shippingCharge: number;
+    codCharge: number;
 
     gstRate: number;
     gstIncluded: number;
@@ -719,6 +720,13 @@ export default function InvoiceClient({
                       )}
                 </strong>
               </div>
+
+              {invoice.pricing.codCharge > 0 && (
+                <div className="flex justify-between gap-5">
+                  <span className="text-slate-500">COD Handling Charge</span>
+                  <strong>{money(invoice.pricing.codCharge)}</strong>
+                </div>
+              )}
 
               <div className="mt-4 flex justify-between gap-5 border-t border-slate-300 pt-4 text-xl">
                 <span className="font-black">

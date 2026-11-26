@@ -59,9 +59,9 @@ export default function ShippingPolicyPage() {
           </PolicySection>
 
           <PolicySection title="3. Shipping Charges">
-            Shipping charges, when applicable, are displayed during checkout.
-            Krinay may offer free shipping when the order value meets the
-            minimum threshold displayed on the website.
+            Delivery is free when the product subtotal after discounts exceeds
+            ₹1,599. Otherwise delivery costs ₹99. Cash on Delivery orders have
+            an additional ₹100 handling charge, shown separately at checkout.
           </PolicySection>
 
           <PolicySection title="4. Order Tracking">

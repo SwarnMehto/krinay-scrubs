@@ -53,8 +53,12 @@ import { useCart } from "@/hooks/useCart";
 import { useAuth } from "@/hooks/useAuth";
 
 import { products } from "@/data/products";
-import { calculateShippingCharge } from "@/lib/shipping";
-import { getScrubSizeSurcharge } from "@/lib/size-pricing";
+import {
+  COMING_SOON_PURCHASE_MESSAGE,
+  isProductComingSoon,
+} from "@/lib/product-availability";
+import { calculateOrderCharges } from "@/lib/shipping";
+import { getProductSizeSurcharge } from "@/lib/size-pricing";
 import { trackEvent } from "@/lib/fbpixel";
 
 import { loadRazorpayScript } from "@/lib/loadRazorpay";
@@ -128,6 +132,7 @@ type CreateOrderApiResponse = {
 
     pricing: {
       shippingCharge: number;
+      codCharge: number;
       total: number;
     };
   };
@@ -404,6 +409,11 @@ export default function CheckoutPage() {
   const checkoutPaymentMethod = hasEmbroidery
     ? "prepaid"
     : paymentMethod;
+  const hasComingSoonProducts = cart.some((item) =>
+    isProductComingSoon(
+      products.find((product) => product.id === item.productId),
+    ),
+  );
 
   // Prevent duplicate tracking when React re-renders the checkout page.
   const hasTrackedInitiateCheckoutRef = useRef(false);
@@ -600,22 +610,29 @@ export default function CheckoutPage() {
 
       const sizeSurcharge =
         item.purchaseType === "set"
-          ? getScrubSizeSurcharge(
+          ? getProductSizeSurcharge(
               product.productType,
+              product.style,
               item.topSize,
               item.bottomSize,
             )
           : item.purchaseType === "top"
-            ? getScrubSizeSurcharge(
+            ? getProductSizeSurcharge(
                 product.productType,
+                product.style,
                 item.topSize || item.size,
               )
             : item.purchaseType === "bottom"
-              ? getScrubSizeSurcharge(
+              ? getProductSizeSurcharge(
                   product.productType,
+                  product.style,
                   item.bottomSize || item.size,
                 )
-              : getScrubSizeSurcharge(product.productType, item.size);
+              : getProductSizeSurcharge(
+                  product.productType,
+                  product.style,
+                  item.size,
+                );
 
       const embroideryPrice =
 
@@ -901,8 +918,8 @@ export default function CheckoutPage() {
 
     100;
 
-  const shippingCharge = useMemo(() => {
-    return calculateShippingCharge(
+  const { shippingCharge, codCharge, total } = useMemo(() => {
+    return calculateOrderCharges(
       effectiveSubtotal,
       couponDiscount,
       checkoutPaymentMethod,
@@ -940,13 +957,6 @@ export default function CheckoutPage() {
     );
 
   }, [effectiveSubtotal, couponDiscount]);
-
-  const total =
-    Math.max(
-      effectiveSubtotal -
-        couponDiscount,
-      0,
-    ) + shippingCharge;
 
   useEffect(() => {
     if (cart.length === 0 || hasTrackedInitiateCheckoutRef.current) {
@@ -1647,6 +1657,11 @@ export default function CheckoutPage() {
       return;
     }
 
+    if (hasComingSoonProducts) {
+      toast.error(COMING_SOON_PURCHASE_MESSAGE);
+      return;
+    }
+
     if (!validateForm()) {
 
       toast.error(
@@ -1821,6 +1836,10 @@ export default function CheckoutPage() {
   )}&shippingCharge=${encodeURIComponent(
 
     String(result.order.pricing.shippingCharge),
+
+  )}&codCharge=${encodeURIComponent(
+
+    String(result.order.pricing.codCharge),
 
   )}&total=${encodeURIComponent(
 
@@ -2093,6 +2112,15 @@ export default function CheckoutPage() {
             className="mt-10 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_400px]"
 
           >
+
+            {hasComingSoonProducts && (
+              <p
+                role="alert"
+                className="lg:col-span-2 rounded-2xl border border-[#eadada] bg-[#fff7f7] p-4 text-sm font-semibold text-[#922424]"
+              >
+                {COMING_SOON_PURCHASE_MESSAGE}
+              </p>
+            )}
 
             <div className="space-y-7">
 
@@ -2760,9 +2788,7 @@ export default function CheckoutPage() {
                 <div className="flex justify-between gap-4">
 
                   <span className="text-slate-500">
-                    {checkoutPaymentMethod === "cod"
-                      ? "COD delivery charge"
-                      : "Shipping"}
+                    Shipping
                   </span>
 
                   {shippingCharge === 0 ? (
@@ -2790,6 +2816,15 @@ export default function CheckoutPage() {
                   )}
 
                 </div>
+
+                {codCharge > 0 && (
+                  <div className="flex justify-between gap-4">
+                    <span className="text-slate-500">COD Handling Charge</span>
+                    <span className="font-bold text-slate-900">
+                      ₹{codCharge.toLocaleString("en-IN")}
+                    </span>
+                  </div>
+                )}
 
                 <div className="flex justify-between gap-4">
 
@@ -2841,7 +2876,7 @@ export default function CheckoutPage() {
 
                 type="submit"
 
-                disabled={isSubmitting}
+                disabled={isSubmitting || hasComingSoonProducts}
 
                 className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-[#922424] px-6 py-4 text-sm font-bold text-white transition hover:bg-[#701a1a] disabled:cursor-not-allowed disabled:bg-slate-400"
 

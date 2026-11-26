@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { sendNewOrderWhatsApp } from "@/lib/whatsapp/msg91";
 
+import { canTrackOrderWithProof, TRACKING_ACCESS_DENIED } from "@/lib/auth/verification-proof";
 import { connectDatabase } from "@/lib/mongodb";
 import {
   getShiprocketShipmentDetails,
@@ -693,6 +694,7 @@ export async function POST(
     const body =
       (await request.json()) as {
         trackingId?: unknown;
+        verificationProof?: unknown;
       };
 
     const trackingId =
@@ -714,15 +716,22 @@ export async function POST(
       );
     }
 
+    const verificationProof =
+      typeof body.verificationProof === "string"
+        ? body.verificationProof
+        : "";
+    if (!verificationProof || verificationProof.length > 2048) {
+      return NextResponse.json(
+        TRACKING_ACCESS_DENIED,
+        {
+          status: 404,
+          headers: { "Cache-Control": "no-store" },
+        },
+      );
+    }
+
     await connectDatabase();
 
-    /*
-     * Customer Krinay Order ID (KRN...)
-     * ya AWB dono use kar sakta hai.
-     *
-     * Sensitive address/email/phone public
-     * tracking response me expose nahi hote.
-     */
     const order =
       await Order.findOne({
         $or: [
@@ -738,14 +747,20 @@ export async function POST(
 
     if (!order) {
       return NextResponse.json(
-        {
-          success: false,
-
-          message:
-            "Tracking ID se order nahi mila. ID dobara check karo.",
-        },
+        TRACKING_ACCESS_DENIED,
         {
           status: 404,
+          headers: { "Cache-Control": "no-store" },
+        },
+      );
+    }
+
+    if (!canTrackOrderWithProof(order.customer.phone, verificationProof)) {
+      return NextResponse.json(
+        TRACKING_ACCESS_DENIED,
+        {
+          status: 404,
+          headers: { "Cache-Control": "no-store" },
         },
       );
     }

@@ -10,7 +10,12 @@ import {
 import type { CartContextType, CartItem } from "@/types/cart";
 import { products } from "@/data/products";
 import { trackEvent } from "@/lib/fbpixel";
-import { getScrubSizeSurcharge } from "@/lib/size-pricing";
+import {
+  COMING_SOON_PURCHASE_MESSAGE,
+  isProductComingSoon,
+} from "@/lib/product-availability";
+import { getProductSizeSurcharge } from "@/lib/size-pricing";
+import toast from "react-hot-toast";
 export const CartContext = createContext<CartContextType | undefined>(
   undefined,
 );
@@ -33,12 +38,22 @@ function normalizeCartItemSizePrice(item: CartItem): CartItem {
         : item.purchaseType === "bottom"
           ? [item.bottomSize || item.size]
           : [item.size];
-  const sizeSurcharge = getScrubSizeSurcharge(
+  const sizeSurcharge = getProductSizeSurcharge(
     product.productType,
+    product.style,
     ...selectedSizes,
   );
   const previousSurcharge = item.sizeSurcharge ?? 0;
-  if (previousSurcharge === sizeSurcharge) {
+  const classicProduct =
+    product.style === "v-neck" ||
+    product.style === "classic";
+  const athleticSet = product.style === "athletic" &&
+    item.purchaseType !== "top" && item.purchaseType !== "bottom";
+  if (
+    !athleticSet &&
+    !classicProduct &&
+    previousSurcharge === sizeSurcharge
+  ) {
     return item;
   }
 
@@ -47,16 +62,23 @@ function normalizeCartItemSizePrice(item: CartItem): CartItem {
     : 0;
   const previousBasePrice =
     item.basePrice ?? Math.max(item.price - embroideryPrice, 0);
-  const basePrice = Math.max(
-    previousBasePrice - previousSurcharge + sizeSurcharge,
-    0,
-  );
+  const basePrice = athleticSet
+    ? (product.setPrice ?? product.price) + sizeSurcharge
+    : classicProduct
+      ? product.price + sizeSurcharge
+      : Math.max(previousBasePrice - previousSurcharge + sizeSurcharge, 0);
+  const mrp = item.mrp ?? product.setOriginalPrice ?? product.originalPrice ?? basePrice;
 
   return {
     ...item,
     basePrice,
     price: basePrice + embroideryPrice,
     sizeSurcharge,
+    ...(athleticSet && {
+      mrp,
+      discountPercent: mrp > basePrice ? Math.round(((mrp - basePrice) / mrp) * 100) : 0,
+      discountAmount: Math.max(mrp - basePrice, 0),
+    }),
   };
 }
 
@@ -139,6 +161,14 @@ export default function CartProvider({
   }, [cart, isLoaded]);
 
   const addToCart = (item: CartItem) => {
+    const product = products.find(
+      (catalogProduct) => catalogProduct.id === item.productId,
+    );
+    if (isProductComingSoon(product)) {
+      toast.error(COMING_SOON_PURCHASE_MESSAGE);
+      return;
+    }
+
     setCart((currentCart) => {
       const existingItem = currentCart.find((cartItem) =>
         isSameCartItem(cartItem, item),

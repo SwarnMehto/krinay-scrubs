@@ -15,6 +15,7 @@ type Props = {
     orderNumber?: string;
     token?: string;
     shippingCharge?: string;
+    codCharge?: string;
     total?: string;
   }>;
 };
@@ -32,6 +33,7 @@ export default async function OrderSuccessPage({
   const token =
     params.token?.trim() ?? "";
   const shippingCharge = Number(params.shippingCharge);
+  const codCharge = Number(params.codCharge);
   const orderTotal = Number(params.total);
   const hasPricingSummary =
     params.shippingCharge?.trim() !== "" &&
@@ -165,6 +167,12 @@ export default async function OrderSuccessPage({
                   : `₹${shippingCharge.toLocaleString("en-IN")}`}
               </span>
             </div>
+            {Number.isFinite(codCharge) && codCharge > 0 && (
+              <div className="mt-3 flex justify-between gap-4 text-sm">
+                <span className="text-slate-500">COD Handling Charge</span>
+                <span className="font-bold text-slate-900">₹{codCharge.toLocaleString("en-IN")}</span>
+              </div>
+            )}
             <div className="mt-3 flex justify-between gap-4 border-t border-slate-100 pt-3">
               <span className="font-bold text-slate-700">Order total</span>
               <span className="font-black text-[#922424]">

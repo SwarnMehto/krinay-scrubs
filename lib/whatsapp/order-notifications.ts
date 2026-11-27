@@ -40,6 +40,7 @@ export async function notifyOrderWhatsApp(
         [`${path}.startedAt`]: startedAt,
         [`${path}.completedAt`]: null,
         [`${path}.code`]: "",
+        [`${path}.providerCode`]: "",
         [`${path}.message`]: "",
         [`${path}.requestId`]: "",
       },
@@ -52,7 +53,7 @@ export async function notifyOrderWhatsApp(
     },
     { new: true, timestamps: false },
   ).catch(() => {
-    console.error("[WHATSAPP_NOTIFICATION]", { channel, event: "claim_failed" });
+    console.error(`[WHATSAPP_NOTIFICATION] ${JSON.stringify({ channel, event: "claim_failed" })}`);
     throw new Error("Unable to claim WhatsApp notification.");
   });
   if (!claim) {
@@ -100,6 +101,7 @@ export async function notifyOrderWhatsApp(
   const completedAt = new Date();
   const status = result.sent ? "accepted" : result.outcome;
   const code = result.sent ? "" : result.code;
+  const providerCode = result.sent ? "" : result.providerCode ?? "";
   const message = result.sent ? "" : result.error;
   const requestId = result.sent ? result.requestId : "";
   const update = await Order.updateOne(
@@ -109,11 +111,13 @@ export async function notifyOrderWhatsApp(
         [`${path}.status`]: status,
         [`${path}.completedAt`]: completedAt,
         [`${path}.code`]: code,
+        [`${path}.providerCode`]: providerCode,
         [`${path}.message`]: message,
         [`${path}.requestId`]: requestId,
         [`${path}.attempts.$[attempt].status`]: status,
         [`${path}.attempts.$[attempt].completedAt`]: completedAt,
         [`${path}.attempts.$[attempt].code`]: code,
+        [`${path}.attempts.$[attempt].providerCode`]: providerCode,
         [`${path}.attempts.$[attempt].message`]: message,
         [`${path}.attempts.$[attempt].requestId`]: requestId,
         ...(result.sent ? { [notifiedAt]: completedAt } : {}),
@@ -121,22 +125,17 @@ export async function notifyOrderWhatsApp(
     },
     { arrayFilters: [{ "attempt.token": token }], timestamps: false },
   ).catch(() => {
-    console.error("[WHATSAPP_NOTIFICATION]", {
-      orderNumber: claim.orderNumber, channel, event: "persistence_failed",
-    });
+    console.error(`[WHATSAPP_NOTIFICATION] ${JSON.stringify({ channel, event: "persistence_failed" })}`);
     throw new Error("Unable to persist WhatsApp notification outcome.");
   });
   if (update.matchedCount !== 1) {
-    console.error("[WHATSAPP_NOTIFICATION]", {
-      orderNumber: claim.orderNumber, channel, event: "persistence_conflict",
-    });
+    console.error(`[WHATSAPP_NOTIFICATION] ${JSON.stringify({ channel, event: "persistence_conflict" })}`);
     throw new Error("Unable to persist WhatsApp notification outcome.");
   }
 
-  console.info("[WHATSAPP_NOTIFICATION]", {
-    orderNumber: claim.orderNumber, channel, status, code, requestId,
-  });
+  console.info(`[WHATSAPP_NOTIFICATION] ${JSON.stringify({ channel, status, code, providerCode })}`);
   return result.sent
     ? { sent: true, id: result.requestId }
-    : { sent: false, error: result.error, code: result.code, outcome: result.outcome };
+    : { sent: false, error: result.error, code: result.code, outcome: result.outcome,
+        ...(result.providerCode ? { providerCode: result.providerCode } : {}) };
 }

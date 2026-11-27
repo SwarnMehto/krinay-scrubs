@@ -35,7 +35,7 @@ const admin = { ...customer, color: "Blue", embroidery: true };
 
 function configure() {
   process.env.MSG91_AUTH_KEY = "local-test-key";
-  process.env.MSG91_WHATSAPP_NUMBER = "919876543210";
+  process.env.MSG91_WHATSAPP_NUMBER = "919599443877";
   process.env.KRINAY_ADMIN_WHATSAPP = "919876543211";
   delete process.env.MSG91_NEW_ORDER_NAMESPACE;
 }
@@ -60,18 +60,28 @@ test("MSG91 requests use separate recipients, templates and documented acceptanc
     assert.deepEqual(adminResult, { sent: true, requestId: "local-request-id" });
     assert.deepEqual(customerResult, { sent: true, requestId: "local-request-id" });
     for (const call of calls) {
-      assert.equal(call.url, "https://control.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/");
+      assert.equal(call.url, "https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/");
       assert.equal(call.options.method, "POST");
+      assert.equal(call.options.headers["Content-Type"], "application/json");
       assert.equal(call.options.headers.authkey, "local-test-key");
-      assert.equal(call.body.integrated_number, "919876543210");
+      assert.equal(call.body.integrated_number, "919599443877");
+      assert.equal(call.body.content_type, "template");
+      assert.equal(call.body.payload.messaging_product, "whatsapp");
+      assert.equal(call.body.payload.type, "template");
+      assert.equal(call.body.payload.template.namespace, "cb8d0aed_06fc_4666_a1da_8665eae9f946");
+      assert.deepEqual(call.body.payload.template.language, { code: "en", policy: "deterministic" });
     }
     const adminTemplate = calls[0].body.payload.template;
     const customerTemplate = calls[1].body.payload.template;
     assert.equal(adminTemplate.name, "krinay_new_order");
+    assert.deepEqual(Object.keys(adminTemplate.to_and_components[0].components),
+      Array.from({ length: 9 }, (_, i) => `body_${i + 1}`));
     assert.deepEqual(adminTemplate.to_and_components[0].to, ["919876543211"]);
     assert.deepEqual(Object.values(adminTemplate.to_and_components[0].components).map((part) => part.value),
       ["local-order", "Test Customer", "+91 98765 43210", "Scrub", "M", "Blue", "Yes", "1599", "paid"]);
     assert.equal(customerTemplate.name, "krinay_order_confirmed");
+    assert.deepEqual(Object.keys(customerTemplate.to_and_components[0].components),
+      Array.from({ length: 6 }, (_, i) => `body_${i + 1}`));
     assert.deepEqual(customerTemplate.to_and_components[0].to, ["919876543210"]);
     assert.deepEqual(Object.values(customerTemplate.to_and_components[0].components).map((part) => part.value),
       ["Test Customer", "local-order", "Scrub", "M", "1599", "paid"]);
@@ -93,6 +103,17 @@ test("invalid phones, authentication, template errors, and ambiguous responses a
     assert.equal(unauthorized.code, "HTTP_401");
     assert.equal(unauthorized.outcome, "failed");
     assert.ok(!unauthorized.error.includes("secret"));
+    globalThis.fetch = async () => Response.json({
+      errors: [{ code: 123, message: "private details" }],
+    }, { status: 400 });
+    const badRequest = await msg91.sendCustomerOrderConfirmedWhatsApp(customer);
+    assert.equal(badRequest.code, "HTTP_400");
+    assert.equal(badRequest.providerCode, "123");
+    assert.ok(!JSON.stringify(badRequest).includes("private details"));
+    globalThis.fetch = async () => Response.json({ code: "secret123" }, { status: 403 });
+    const forbidden = await msg91.sendCustomerOrderConfirmedWhatsApp(customer);
+    assert.equal(forbidden.code, "HTTP_403");
+    assert.equal(forbidden.providerCode, undefined);
     globalThis.fetch = async () => Response.json({ status: "error", hasError: true, message: "private details" });
     const rejected = await msg91.sendCustomerOrderConfirmedWhatsApp(customer);
     assert.equal(rejected.code, "PROVIDER_REJECTED");
@@ -109,6 +130,27 @@ test("invalid phones, authentication, template errors, and ambiguous responses a
     assert.equal((await msg91.sendCustomerOrderConfirmedWhatsApp(customer)).outcome, "unknown");
     globalThis.fetch = async () => Response.json({}, { status: 429 });
     assert.equal((await msg91.sendCustomerOrderConfirmedWhatsApp(customer)).code, "HTTP_429");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("missing configuration and empty variables fail before any request", async () => {
+  configure();
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("Unexpected request"); };
+  try {
+    delete process.env.MSG91_AUTH_KEY;
+    assert.equal((await msg91.sendCustomerOrderConfirmedWhatsApp(customer)).code, "CONFIG_AUTH");
+    configure();
+    delete process.env.KRINAY_ADMIN_WHATSAPP;
+    assert.equal((await msg91.sendNewOrderWhatsApp(admin)).code, "INVALID_RECIPIENT");
+    assert.equal((await msg91.sendCustomerOrderConfirmedWhatsApp({ ...customer, size: " " })).code,
+      "INVALID_TEMPLATE_VARIABLE");
+    process.env.MSG91_WHATSAPP_NUMBER = "919876543210";
+    assert.equal((await msg91.sendCustomerOrderConfirmedWhatsApp(customer)).code, "CONFIG_SENDER");
+    assert.equal(calls, 0);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -141,6 +183,8 @@ test("Mongoose preserves atomic attempt and notified timestamp update paths", ()
       $set: {
         [`${path}.status`]: "accepted",
         [`${path}.attempts.$[attempt].status`]: "accepted",
+        [`${path}.providerCode`]: "123",
+        [`${path}.attempts.$[attempt].providerCode`]: "123",
         customerOrderNotifiedAt: new Date(),
       },
     },
@@ -149,6 +193,8 @@ test("Mongoose preserves atomic attempt and notified timestamp update paths", ()
   const update = query._castUpdate(query.getUpdate());
   assert.equal(update.$set[`${path}.status`], "accepted");
   assert.equal(update.$set[`${path}.attempts.$[attempt].status`], "accepted");
+  assert.equal(update.$set[`${path}.providerCode`], "123");
+  assert.equal(update.$set[`${path}.attempts.$[attempt].providerCode`], "123");
   assert.ok(update.$set.customerOrderNotifiedAt instanceof Date);
 });
 
@@ -317,6 +363,33 @@ test("unknown outcomes, in-flight attempts and unpaid orders cannot be retried",
   }
 });
 
+test("confirmed COD orders notify both channels and do not duplicate accepted sends", async () => {
+  configure();
+  const originalFetch = globalThis.fetch;
+  const { stored, notify } = createHarness();
+  stored.paymentMethod = "cod";
+  stored.paymentStatus = "cod_pending";
+  stored.inventoryDeducted = false;
+  const templates = [];
+  globalThis.fetch = async (_url, options) => {
+    const template = JSON.parse(options.body).payload.template;
+    templates.push(template.name);
+    assert.equal(template.to_and_components[0].components[
+      template.name === "krinay_new_order" ? "body_9" : "body_6"
+    ].value, "cod_pending");
+    return Response.json({ status: "success", hasError: false, request_id: "cod-request" });
+  };
+  try {
+    const results = await Promise.all([notify(stored, "admin"), notify(stored, "customer")]);
+    assert.ok(results.every((result) => result.sent));
+    assert.deepEqual(templates.sort(), ["krinay_new_order", "krinay_order_confirmed"]);
+    assert.equal((await notify(stored, "customer")).sent, false);
+    assert.equal(templates.length, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("a customer template rejection does not prevent the admin attempt", async () => {
   configure();
   const originalFetch = globalThis.fetch;
@@ -326,7 +399,7 @@ test("a customer template rejection does not prevent the admin attempt", async (
     const name = JSON.parse(options.body).payload.template.name;
     templates.push(name);
     return name === "krinay_order_confirmed"
-      ? Response.json({ status: "error", hasError: true })
+      ? Response.json({ status: "error", hasError: true, errors: [{ code: 123 }] })
       : Response.json({ status: "success", hasError: false, request_id: "admin-request" });
   };
   try {
@@ -337,6 +410,8 @@ test("a customer template rejection does not prevent the admin attempt", async (
     assert.equal(customerResult.sent, false);
     assert.deepEqual(templates.sort(), ["krinay_new_order", "krinay_order_confirmed"]);
     assert.equal(stored.whatsappNotifications.customer.attempts[0].code, "PROVIDER_REJECTED");
+    assert.equal(stored.whatsappNotifications.customer.providerCode, "123");
+    assert.equal(stored.whatsappNotifications.customer.attempts[0].providerCode, "123");
     assert.equal(stored.customerOrderNotifiedAt, undefined);
     assert.ok(stored.adminOrderNotifiedAt instanceof Date);
   } finally {

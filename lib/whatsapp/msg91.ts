@@ -24,11 +24,13 @@ export type Msg91Result =
       outcome: "failed" | "unknown";
       code: string;
       error: string;
+      providerCode?: string;
     };
 
 const MSG91_TEMPLATE_NAMESPACE = "cb8d0aed_06fc_4666_a1da_8665eae9f946";
+const MSG91_INTEGRATED_NUMBER = "919599443877";
 const MSG91_URL =
-  "https://control.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/";
+  "https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/";
 const MSG91_TIMEOUT_MS = 10000;
 
 function normalizeIndianNumber(value: string): string | null {
@@ -44,8 +46,31 @@ function failure(
   code: string,
   error: string,
   outcome: "failed" | "unknown" = "failed",
+  providerCode?: string,
 ): Msg91Result {
-  return { sent: false, outcome, code, error };
+  return { sent: false, outcome, code, error, ...(providerCode ? { providerCode } : {}) };
+}
+
+function getProviderCode(data: unknown, depth = 0): string | undefined {
+  if (!data || typeof data !== "object" || depth > 3) return undefined;
+  if (Array.isArray(data)) {
+    for (const item of data.slice(0, 10)) {
+      const code = getProviderCode(item, depth + 1);
+      if (code) return code;
+    }
+    return undefined;
+  }
+  const record = data as Record<string, unknown>;
+  for (const key of ["code", "error_code", "errorCode"]) {
+    const value = record[key];
+    if ((typeof value === "number" || typeof value === "string") &&
+        /^\d{1,6}$/.test(String(value))) return String(value);
+  }
+  for (const key of ["error", "errors", "data"]) {
+    const code = getProviderCode(record[key], depth + 1);
+    if (code) return code;
+  }
+  return undefined;
 }
 
 async function sendTemplate(
@@ -63,6 +88,9 @@ async function sendTemplate(
   if (!integratedNumber) {
     return failure("CONFIG_SENDER", "MSG91_WHATSAPP_NUMBER must be a valid Indian WhatsApp number");
   }
+  if (integratedNumber !== MSG91_INTEGRATED_NUMBER) {
+    return failure("CONFIG_SENDER", "MSG91_WHATSAPP_NUMBER does not match the approved integrated number");
+  }
   if (!recipient) {
     return failure(
       "INVALID_RECIPIENT",
@@ -72,6 +100,14 @@ async function sendTemplate(
   const target = normalizeIndianNumber(recipient);
   if (!target) {
     return failure("INVALID_RECIPIENT", `Invalid ${recipientLabel} WhatsApp number`);
+  }
+  const invalidIndex = values.findIndex((value) =>
+    typeof value === "number"
+      ? !Number.isFinite(value)
+      : typeof value !== "string" || !value.trim(),
+  );
+  if (invalidIndex !== -1) {
+    return failure("INVALID_TEMPLATE_VARIABLE", `Template variable body_${invalidIndex + 1} is empty or invalid.`);
   }
 
   const components = Object.fromEntries(
@@ -104,21 +140,28 @@ async function sendTemplate(
       signal: controller.signal,
     });
 
+    let data: unknown;
+    try {
+      data = await response.json();
+    } catch {
+      if (controller.signal.aborted) {
+        return failure("TIMEOUT", "MSG91 request timed out; acceptance is unknown.", "unknown");
+      }
+      if (response.ok) {
+        return failure("INVALID_RESPONSE", "MSG91 returned an unrecognized response.", "unknown");
+      }
+    }
+    const providerCode = getProviderCode(data);
     if (!response.ok) {
       const uncertain = response.status >= 500 || response.status === 408;
       return failure(
         `HTTP_${response.status}`,
         `MSG91 returned HTTP ${response.status}.`,
         uncertain ? "unknown" : "failed",
+        providerCode,
       );
     }
 
-    let data: unknown;
-    try {
-      data = await response.json();
-    } catch {
-      return failure("INVALID_RESPONSE", "MSG91 returned an unrecognized response.", "unknown");
-    }
     if (!data || typeof data !== "object" || Array.isArray(data)) {
       return failure("INVALID_RESPONSE", "MSG91 returned an unrecognized response.", "unknown");
     }
@@ -131,7 +174,7 @@ async function sendTemplate(
     }
     if (result.hasError === true || result.status === "error" || result.status === "failed" ||
         (result.errors !== null && result.errors !== undefined)) {
-      return failure("PROVIDER_REJECTED", "MSG91 rejected the template request.");
+      return failure("PROVIDER_REJECTED", "MSG91 rejected the template request.", "failed", providerCode);
     }
     return failure("INVALID_RESPONSE", "MSG91 acceptance could not be confirmed.", "unknown");
   } catch {
@@ -150,7 +193,7 @@ export function sendNewOrderWhatsApp(
     process.env.KRINAY_ADMIN_WHATSAPP?.trim(),
     "admin",
     "krinay_new_order",
-    process.env.MSG91_NEW_ORDER_NAMESPACE?.trim() || MSG91_TEMPLATE_NAMESPACE,
+    MSG91_TEMPLATE_NAMESPACE,
     [
       payload.orderId,
       payload.customerName,

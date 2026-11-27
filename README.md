@@ -31,6 +31,22 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 
 ## Deploy on Vercel
 
+### WhatsApp order notifications
+
+Set these server-side environment variables in the appropriate Vercel environment:
+
+- `MSG91_AUTH_KEY`: the MSG91 authentication key.
+- `MSG91_WHATSAPP_NUMBER`: `919599443877`, the approved integrated sender.
+- `KRINAY_ADMIN_WHATSAPP`: the admin recipient's Indian mobile number. If missing,
+  admin notifications fail independently of customer notifications.
+
+`MSG91_SUPPORT_WHATSAPP_NUMBER` is not used by order notifications. Both order
+templates use namespace `cb8d0aed_06fc_4666_a1da_8665eae9f946`. An accepted
+request is not proof of delivery. Failed notifications can be retried explicitly
+by an authorized admin; sending, accepted and unknown outcomes are not retried.
+Provider diagnostic codes are retained only when numeric; raw responses and
+recipient details are not logged.
+
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.

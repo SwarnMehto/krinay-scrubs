@@ -483,7 +483,7 @@ function HeroSection() {
                 Shop For Him
               </Link>
               <Link
-                href="/category/lab-coats"
+                href="/lab-coats"
                 className="inline-flex items-center justify-center rounded-full border border-[#922424] bg-white px-5 py-3 font-black text-[#922424] transition hover:bg-[#fff7f7]"
               >
                 Doctors Lab Coats

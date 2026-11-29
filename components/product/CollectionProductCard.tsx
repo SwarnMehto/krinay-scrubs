@@ -7,6 +7,7 @@ import { Heart, Star } from "lucide-react";
 import { isProductComingSoon } from "@/lib/product-availability";
 import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
 import type { Product } from "@/types/product";
+import imageStyles from "./ProductImage.module.css";
 
 type CollectionProductCardProps = {
   product: Product;
@@ -275,6 +276,7 @@ export default function CollectionProductCard({
             "
             className={`
               ${isComingSoon ? "object-contain object-center" : "object-cover object-top"}
+              ${isComingSoon ? imageStyles.comingSoonImage : ""}
               opacity-100
               transition-all
               duration-500
@@ -299,6 +301,7 @@ export default function CollectionProductCard({
               "
               className={`
                 ${isComingSoon ? "object-contain object-center" : "object-cover object-top"}
+                ${isComingSoon ? imageStyles.comingSoonImage : ""}
                 opacity-0
                 transition-all
                 duration-500

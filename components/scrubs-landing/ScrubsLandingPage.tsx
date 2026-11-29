@@ -14,6 +14,7 @@ import { isProductComingSoon } from "@/lib/product-availability";
 import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
 import type { Product } from "@/types/product";
 
+import imageStyles from "../product/ProductImage.module.css";
 import ScrubsHero, {
   type ScrubsHeroColourOption,
 } from "./ScrubsHero";
@@ -199,7 +200,7 @@ function ProductTile({ product }: { product: Product }) {
           height={900}
           sizes="(max-width: 640px) 90vw, (max-width: 1024px) 45vw, 30vw"
           loading="lazy"
-          className={styles.productImage}
+          className={`${styles.productImage} ${isComingSoon ? imageStyles.comingSoonImage : ""}`}
         />
         {isComingSoon && (
           <span className={styles.productComingSoonBadge}>

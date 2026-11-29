@@ -9,6 +9,7 @@ import { hasProductInventoryStock } from "@/lib/inventory-availability";
 import { isProductComingSoon } from "@/lib/product-availability";
 import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
 import type { Product } from "@/types/product";
+import imageStyles from "./ProductImage.module.css";
 
 type ProductCardProps = {
   product: Product;
@@ -545,6 +546,7 @@ export default function ProductCard({
             "
             className={`
               ${isComingSoon ? "object-contain object-center" : "object-cover object-top"}
+              ${isComingSoon ? imageStyles.comingSoonImage : ""}
               opacity-100
               transition-all
               duration-500
@@ -571,6 +573,7 @@ export default function ProductCard({
               "
               className={`
                 ${isComingSoon ? "object-contain object-center" : "object-cover object-top"}
+                ${isComingSoon ? imageStyles.comingSoonImage : ""}
                 opacity-0
                 transition-all
                 duration-500

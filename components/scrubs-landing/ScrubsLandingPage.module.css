@@ -201,18 +201,20 @@
 
 .heroVisual {
   position: relative;
+  container-type: size;
   align-self: end;
   width: 100%;
-  height: clamp(500px, 72vh, 720px);
+  height: clamp(560px, 85vh, 760px);
   overflow: hidden;
 }
 
 .heroImage {
   display: block;
   width: 100%;
-  height: 100%;
+  height: calc(100% - 12px);
   object-fit: contain;
   object-position: center bottom;
+  filter: drop-shadow(0 14px 22px rgb(34 58 76 / 16%));
 }
 
 .imageFallback {
@@ -960,20 +962,24 @@
 }
 
 @media (max-width: 900px) {
+  .hero {
+    min-height: min(760px, 100dvh);
+  }
+
   .heroContent {
     min-height: 620px;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+    grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr);
     padding-right: 4vw;
     padding-left: 4vw;
   }
 
   .heroTitle {
-    font-size: clamp(3rem, 6vw, 4.8rem);
+    font-size: clamp(2.4rem, 5vw, 3rem);
   }
 
   .heroVisual {
-    height: min(620px, 68vh);
-    min-height: 450px;
+    height: min(650px, 85vh);
+    min-height: 500px;
   }
 
   .heroImage {
@@ -996,7 +1002,7 @@
 
   .heroContent {
     display: block;
-    min-height: 690px;
+    min-height: 0;
     padding: 2rem clamp(16px, 4vw, 24px) 0;
   }
 
@@ -1033,13 +1039,12 @@
   }
 
   .heroVisual {
-    position: absolute;
+    position: relative;
     z-index: 1;
-    right: 0;
-    bottom: 0;
-    width: 80%;
-    height: 52%;
+    width: min(100%, 520px);
+    height: clamp(360px, 105vw, 480px);
     min-height: 0;
+    margin: 0 auto 34px;
     overflow: visible;
   }
 

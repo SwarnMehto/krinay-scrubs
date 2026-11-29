@@ -16,6 +16,7 @@ import {
   getProductSizeSurcharge,
   SCRUB_SIZE_SURCHARGE,
 } from "@/lib/size-pricing";
+import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
 import {
 
   useRouter,
@@ -694,7 +695,7 @@ scrubColours.includes(requestedColour)
     purchaseType === "top"
   ) {
     selectedInventoryQuantities.push(
-      getScrubStock("top", selectedTopSize),
+      getScrubStock("top", supportsPurchaseOptions ? selectedTopSize : selectedSize),
     );
   }
 
@@ -703,7 +704,7 @@ scrubColours.includes(requestedColour)
     purchaseType === "bottom"
   ) {
     selectedInventoryQuantities.push(
-      getScrubStock("bottom", selectedBottomSize),
+      getScrubStock("bottom", supportsPurchaseOptions ? selectedBottomSize : selectedSize),
     );
   }
 
@@ -738,15 +739,15 @@ scrubColours.includes(requestedColour)
 
    *
 
-   * Royal Blue  -> Set ₹1,599 | Top ₹799 | Bottom ₹800
+   * Athletic Royal Blue -> Set ₹1,599 | Top ₹799 | Bottom ₹800
 
-   * Airforce Blue / Airforce -> Set ₹1,899 | Top ₹949 | Bottom ₹950
+   * Airforce Blue / Airforce -> Set ₹1,999 | Top ₹949 | Bottom ₹950
 
-   * Black       -> Set ₹1,899 | Top ₹949 | Bottom ₹950
+   * Black       -> Set ₹1,999 | Top ₹949 | Bottom ₹950
 
-   * Wine        -> Set ₹1,899 | Top ₹949 | Bottom ₹950
+   * Wine        -> Set ₹1,999 | Top ₹949 | Bottom ₹950
 
-   * Olive       -> Set ₹1,899 | Top ₹949 | Bottom ₹950
+   * Olive       -> Set ₹1,999 | Top ₹949 | Bottom ₹950
 
    *
 
@@ -776,7 +777,10 @@ scrubColours.includes(requestedColour)
 
     if (normalizedColor === "royal blue") {
       return {
-        setPrice: 1599,
+        setPrice:
+          product.style === "athletic"
+            ? getScrubSetBasePrice(product, color)
+            : 1599,
 
         topPrice: 799,
 
@@ -802,7 +806,7 @@ scrubColours.includes(requestedColour)
 
       return {
 
-        setPrice: 1899,
+        setPrice: product.style === "athletic" ? (product.setPrice ?? product.price) : 1899,
 
         topPrice: 949,
 
@@ -2691,6 +2695,15 @@ scrubColours.includes(requestedColour)
 
                   setSelectedSize
 
+                }
+
+                isOutOfStock={(size) =>
+                  product.productType === "scrub" &&
+                  (inventoryState.status !== "ready" ||
+                    Math.min(
+                      getScrubStock("top", size),
+                      getScrubStock("bottom", size),
+                    ) < quantity)
                 }
 
                 onGuide={() =>

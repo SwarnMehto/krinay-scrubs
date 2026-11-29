@@ -429,6 +429,68 @@ const whatsappNotificationSchema = new Schema(
   { _id: false },
 );
 
+const shippingQuoteSchema = new Schema(
+  {
+    serviceability: {
+      type: String,
+      enum: ["unknown", "serviceable", "unserviceable"],
+      default: "unknown",
+    },
+    amount: { type: Number, min: 0, default: null },
+    currency: { type: String, default: "" },
+    estimatedDelivery: { type: String, default: "" },
+    source: { type: String, default: "" },
+    quotedAt: { type: Date, default: null },
+    expiresAt: { type: Date, default: null },
+    approximate: { type: Boolean, default: false },
+  },
+  { _id: false },
+);
+
+const providerShippingSchema = new Schema(
+  {
+    quote: { type: shippingQuoteSchema, default: undefined },
+    orderId: { type: String, default: "" },
+    shipmentId: { type: String, default: "" },
+    awb: { type: String, default: "" },
+    pickupRequestId: { type: String, default: "" },
+    trackingUrl: { type: String, default: "" },
+    trackingStatus: { type: String, default: "" },
+    trackingUpdatedAt: { type: Date, default: null },
+    errorCode: {
+      type: String,
+      enum: ["", "PROVIDER_UNAVAILABLE", "PROVIDER_REJECTED", "INVALID_RESPONSE"],
+      default: "",
+    },
+  },
+  { _id: false },
+);
+
+const shippingBookingSchema = new Schema(
+  {
+    status: {
+      type: String,
+      enum: ["not_started", "processing", "booked", "succeeded", "failed", "unknown"],
+      default: "not_started",
+    },
+    attemptToken: { type: String, default: "" },
+    merchantReference: { type: String, default: "" },
+    startedAt: { type: Date, default: null },
+    completedAt: { type: Date, default: null },
+    reconciliationStatus: {
+      type: String,
+      enum: ["not_required", "required", "resolved"],
+      default: "not_required",
+    },
+    errorCode: {
+      type: String,
+      enum: ["", "BOOKING_OUTCOME_UNKNOWN", "PROVIDER_UNAVAILABLE", "PROVIDER_REJECTED", "INVALID_RESPONSE"],
+      default: "",
+    },
+  },
+  { _id: false },
+);
+
 const orderSchema = new Schema(
   {
     orderNumber: {
@@ -445,6 +507,16 @@ const orderSchema = new Schema(
       unique: true,
       index: true,
       trim: true,
+    },
+
+    checkoutIdempotencyKey: {
+      type: String,
+      select: false,
+    },
+
+    checkoutRequestHash: {
+      type: String,
+      select: false,
     },
 
     userId: {
@@ -566,6 +638,37 @@ const orderSchema = new Schema(
       type: String,
       default: "",
       trim: true,
+    },
+
+    selectedShippingProvider: {
+      type: String,
+      enum: ["shiprocket", "delhivery"],
+      default: undefined,
+    },
+
+    shippingProviderSelectedAt: {
+      type: Date,
+      default: null,
+    },
+
+    shippingProviders: {
+      shiprocket: { type: providerShippingSchema, default: undefined },
+      delhivery: { type: providerShippingSchema, default: undefined },
+    },
+
+    shippingBooking: {
+      type: shippingBookingSchema,
+      default: undefined,
+    },
+
+    shippingAwbOperation: {
+      type: shippingBookingSchema,
+      default: undefined,
+    },
+
+    shippingPickupOperation: {
+      type: shippingBookingSchema,
+      default: undefined,
     },
 
     activeShippingProvider: {
@@ -766,6 +869,14 @@ const orderSchema = new Schema(
 
 orderSchema.index({ "customer.phone": 1 });
 orderSchema.index({ createdAt: -1 });
+orderSchema.index(
+  { checkoutIdempotencyKey: 1 },
+  {
+    name: "checkout_idempotency_unique",
+    unique: true,
+    partialFilterExpression: { checkoutIdempotencyKey: { $type: "string" } },
+  },
+);
 
 export type OrderDocument =
   InferSchemaType<

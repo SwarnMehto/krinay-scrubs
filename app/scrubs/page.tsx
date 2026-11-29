@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import ScrubsLandingPage from "@/components/scrubs-landing/ScrubsLandingPage";
 import { homeTestimonials } from "@/data/homepage";
 import { getScrubProducts } from "@/data/products";
+import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
 
 const siteUrl = (
   process.env.NEXT_PUBLIC_SITE_URL || "https://krinay.in"
@@ -78,7 +79,7 @@ export default function ScrubsPage() {
     name: "Krinay Medical Scrubs",
     itemListElement: scrubProducts.map((product, index) => {
       const productUrl = `${siteUrl}/product/${product.slug}`;
-      const price = Number(product.setPrice ?? product.price);
+      const price = getScrubSetBasePrice(product);
 
       return {
         "@type": "ListItem",

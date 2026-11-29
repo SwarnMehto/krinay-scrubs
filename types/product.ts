@@ -22,6 +22,10 @@ export type ProductType =
   | "scrub"
   | "lab-coat";
 
+export type ScrubCollection =
+  | "athletic"
+  | "classic";
+
 export type ProductReview = {
   id: string;
 

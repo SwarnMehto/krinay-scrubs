@@ -11,6 +11,7 @@ import {
 
 import type { HomeTestimonial } from "@/data/homepage";
 import { isProductComingSoon } from "@/lib/product-availability";
+import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
 import type { Product } from "@/types/product";
 
 import ScrubsHero, {
@@ -84,27 +85,42 @@ const featuredColourVariants = [
   {
     name: "Royal Blue",
     slug: "womens-athletic-scrub-set-royal-blue",
-    image: "/images/scrubs-landing/hero-royal-blue.webp",
+    image: "/images/scrubs-landing/floating-royal-blue.webp",
+    aspectRatio: 555 / 1615,
+    visibleWidth: 0.96757,
+    horizontalOffset: 0,
   },
   {
     name: "Airforce Blue",
     slug: "womens-athletic-scrub-set-airforce-blue",
-    image: "/images/scrubs-landing/hero-airforce-blue.webp",
+    image: "/images/scrubs-landing/floating-airforce-blue.webp",
+    aspectRatio: 545 / 1658,
+    visibleWidth: 0.96514,
+    horizontalOffset: -0.00092,
   },
   {
     name: "Black",
     slug: "womens-athletic-scrub-set-black",
-    image: "/images/scrubs-landing/hero-black.webp",
+    image: "/images/scrubs-landing/floating-black.webp",
+    aspectRatio: 522 / 1629,
+    visibleWidth: 0.96169,
+    horizontalOffset: 0,
   },
   {
     name: "Wine",
     slug: "womens-athletic-scrub-set-wine",
-    image: "/images/scrubs-landing/hero-wine.webp",
+    image: "/images/scrubs-landing/floating-wine.webp",
+    aspectRatio: 646 / 2000,
+    visibleWidth: 0.98452,
+    horizontalOffset: 0,
   },
   {
     name: "Mediterranean Olive",
     slug: "womens-athletic-scrub-set-mediterranean-olive",
-    image: "/images/scrubs-landing/hero-mediterranean-olive.webp",
+    image: "/images/scrubs-landing/floating-olive.webp",
+    aspectRatio: 469 / 1421,
+    visibleWidth: 0.96162,
+    horizontalOffset: 0.00213,
   },
 ] as const;
 
@@ -127,7 +143,7 @@ function getColours(products: Product[]) {
 
 function getHeroColourOptions(products: Product[]) {
   return featuredColourVariants.flatMap(
-    ({ name, slug, image }): ScrubsHeroColourOption[] => {
+    ({ name, slug, image, aspectRatio, visibleWidth, horizontalOffset }): ScrubsHeroColourOption[] => {
       const product = products.find(
         (item) =>
           item.slug === slug &&
@@ -142,6 +158,9 @@ function getHeroColourOptions(products: Product[]) {
               slug: product.slug,
               productName: product.name,
               image,
+              aspectRatio,
+              visibleWidth,
+              horizontalOffset,
               fallbackImage: product.image,
             },
           ]
@@ -161,7 +180,7 @@ function formatPrice(value: number) {
 }
 
 function ProductTile({ product }: { product: Product }) {
-  const price = Number(product.setPrice ?? product.price);
+  const price = getScrubSetBasePrice(product);
   const mrp = Number(product.setOriginalPrice ?? product.originalPrice ?? 0);
   const colours = getProductColours(product);
   const isComingSoon = isProductComingSoon(product);

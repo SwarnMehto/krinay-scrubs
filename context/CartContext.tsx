@@ -15,6 +15,7 @@ import {
   isProductComingSoon,
 } from "@/lib/product-availability";
 import { getProductSizeSurcharge } from "@/lib/size-pricing";
+import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
 import toast from "react-hot-toast";
 export const CartContext = createContext<CartContextType | undefined>(
   undefined,
@@ -63,7 +64,7 @@ function normalizeCartItemSizePrice(item: CartItem): CartItem {
   const previousBasePrice =
     item.basePrice ?? Math.max(item.price - embroideryPrice, 0);
   const basePrice = athleticSet
-    ? (product.setPrice ?? product.price) + sizeSurcharge
+    ? getScrubSetBasePrice(product, item.color) + sizeSurcharge
     : classicProduct
       ? product.price + sizeSurcharge
       : Math.max(previousBasePrice - previousSurcharge + sizeSurcharge, 0);

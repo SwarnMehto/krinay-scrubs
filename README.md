@@ -16,6 +16,25 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+## Checkout and shipping
+
+Checkout requests require an `x-checkout-idempotency-key` UUIDv4. The browser
+keeps its key and a fingerprint in session storage until checkout succeeds.
+Retries with the same key and payload return the original order; changing the
+payload for an unresolved attempt is blocked. Older clients must send a key.
+MongoDB must permit creation of the partial unique
+`checkout_idempotency_unique` index; checkout fails closed if it cannot be
+ensured. A new key or a different browser session is a new attempt, so this
+does not identify the same purchase across devices.
+
+The authenticated shipping screen shows stored quotes, or unavailable when no
+quote exists. Provider selection is permanent through this interface and does
+not book a shipment. Booking, AWB and pickup APIs are not connected. Existing
+shipping activity blocks new selections and booking claims; unknown outcomes
+require reconciliation rather than an automatic retry. External dashboard
+actions and provider automation cannot be controlled by these database guards.
+Legacy Shiprocket fields and tracking remain in use.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.

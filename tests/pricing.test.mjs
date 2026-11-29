@@ -18,6 +18,7 @@ import {
   getProductSizeSurcharge,
   getScrubSizeSurcharge,
 } from "../lib/size-pricing.ts";
+import { getScrubSetBasePrice } from "../lib/scrub-pricing.ts";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -33,19 +34,24 @@ runInThisContext(`(function(require, module, exports) { ${modelCode}\n})`)(
 );
 const Order = modelModule.exports.default;
 
-test("available athletic sets price Royal Blue at 1599 and other colours at 1899", () => {
+test("available athletic sets cost 1599 for Royal Blue and 1999 for other colours", () => {
   const athletic = products.filter((product) => product.style === "athletic" && product.inStock);
   assert.ok(athletic.length > 0);
   for (const product of athletic) {
-    const expectedSetPrice = product.slug.includes("royal-blue") ? 1599 : 1899;
-    assert.equal(product.price, expectedSetPrice, product.slug);
-    assert.equal(product.setPrice, expectedSetPrice, product.slug);
+    assert.equal(product.price, 1999, product.slug);
+    assert.equal(product.setPrice, 1999, product.slug);
+    if (product.slug.includes("royal-blue")) {
+      assert.equal(getScrubSetBasePrice(product), 1599, product.slug);
+    } else {
+      assert.equal(product.discountPercent, 20, product.slug);
+      assert.equal(getScrubSetBasePrice(product), 1999, product.slug);
+    }
   }
   const athleticSet = athletic.find((product) => !product.slug.includes("royal-blue"));
   assert.ok(athleticSet);
-  assert.equal(athleticSet.price + getProductSizeSurcharge("scrub", "athletic", "M"), 1899);
-  assert.equal(athleticSet.price + getProductSizeSurcharge("scrub", "athletic", "XXL"), 2149);
-  assert.equal(athleticSet.price + getProductSizeSurcharge("scrub", "athletic", "XXXL"), 2149);
+  assert.equal(athleticSet.price + getProductSizeSurcharge("scrub", "athletic", "M"), 1999);
+  assert.equal(athleticSet.price + getProductSizeSurcharge("scrub", "athletic", "XXL"), 2249);
+  assert.equal(athleticSet.price + getProductSizeSurcharge("scrub", "athletic", "XXXL"), 2249);
   const royalBlueProducts = athletic.filter((product) => product.slug.includes("royal-blue"));
   assert.equal(royalBlueProducts.length, 2);
   for (const product of royalBlueProducts) {
@@ -54,8 +60,18 @@ test("available athletic sets price Royal Blue at 1599 and other colours at 1899
     assert.equal(product.discountPercent, 36, product.slug);
     assert.equal(product.topPrice, 799);
     assert.equal(product.bottomPrice, 800);
-    assert.equal(product.price + getProductSizeSurcharge("scrub", "athletic", "M"), 1599);
-    assert.equal(product.price + getProductSizeSurcharge("scrub", "athletic", "XXL"), 1849);
+    assert.equal(getScrubSetBasePrice(product, "Royal Blue"), 1599);
+    assert.equal(getScrubSetBasePrice(product, "Black"), 1999);
+    assert.equal(
+      getScrubSetBasePrice(product, "Royal Blue") +
+        getProductSizeSurcharge("scrub", "athletic", "M"),
+      1599,
+    );
+    assert.equal(
+      getScrubSetBasePrice(product, "Royal Blue") +
+        getProductSizeSurcharge("scrub", "athletic", "XXL"),
+      1849,
+    );
   }
   for (const product of athletic) {
     assert.ok(product.sizes.includes("XXXL"), product.slug);
@@ -66,6 +82,38 @@ test("available athletic sets price Royal Blue at 1599 and other colours at 1899
   assert.equal(getProductSizeSurcharge("scrub", "athletic", "XXL"), 250);
   assert.equal(getProductSizeSurcharge("scrub", "athletic", "XXXL"), 250);
   assert.equal(getScrubSizeSurcharge("scrub", "XXL", "XXL"), 250);
+});
+
+test("order pricing uses the new athletic set price without changing separate pieces", () => {
+  const routePath = new URL("../app/api/orders/route.ts", import.meta.url);
+  const routeCode = ts.transpileModule(readFileSync(routePath, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  const routeModule = { exports: {} };
+  const mocks = {
+    "@/data/products": { products },
+    "@/lib/size-pricing": { getProductSizeSurcharge },
+    "@/lib/scrub-pricing": { getScrubSetBasePrice },
+  };
+  runInThisContext(
+    `(function(require, module, exports) { ${routeCode}\n exports.prepareOrderItems = prepareOrderItems; })`,
+  )(
+    (name) => mocks[name] ?? (name.startsWith("@/") ? {} : require(name)),
+    routeModule,
+    routeModule.exports,
+  );
+  const prepare = routeModule.exports.prepareOrderItems;
+  for (const product of products.filter((p) => p.style === "athletic" && p.inStock)) {
+    for (const color of product.colors) {
+      const item = { productId: product.id, color, quantity: 1, topSize: "M", bottomSize: "M" };
+      const expectedSetPrice = color === "Royal Blue" ? 1599 : 1999;
+      assert.equal(prepare([{ ...item, purchaseType: "set" }])[0].basePrice, expectedSetPrice, `${product.slug}: ${color}`);
+    }
+  }
+  const product = products.find((p) => p.slug === "womens-athletic-scrub-set-royal-blue");
+  const item = { productId: product.id, color: "Royal Blue", quantity: 1, topSize: "M", bottomSize: "M" };
+  assert.equal(prepare([{ ...item, purchaseType: "top" }])[0].basePrice, 799);
+  assert.equal(prepare([{ ...item, purchaseType: "bottom" }])[0].basePrice, 800);
 });
 
 test("Coming Soon collections use distinct model photos and preserve their catalog status", () => {

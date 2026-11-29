@@ -1,11 +1,62 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { getProductBySlug, products } from "../data/products.ts";
+import { getProductBySlug, getScrubCollection, products } from "../data/products.ts";
 import {
   COMING_SOON_PURCHASE_MESSAGE,
   isProductComingSoon,
 } from "../lib/product-availability.ts";
+import { matchesScrubStyleFilter } from "../lib/scrub-style-filter.ts";
+
+test("shop scrub styles group Athletic and Classic V-Neck and Classic Mandarin products", () => {
+  const vNeckAthletic = products.filter((product) =>
+    matchesScrubStyleFilter(product, "v-neck-athletic"),
+  );
+  const vNeckClassic = products.filter((product) =>
+    matchesScrubStyleFilter(product, "v-neck-classic"),
+  );
+  const mandarinClassic = products.filter((product) =>
+    matchesScrubStyleFilter(product, "mandarin-classic"),
+  );
+
+  assert.ok(vNeckAthletic.length > 0);
+  assert.ok(
+    vNeckAthletic.every(
+      (product) =>
+        product.productType === "scrub" && product.style === "athletic",
+    ),
+  );
+  assert.ok(vNeckClassic.length > 0);
+  assert.ok(
+    vNeckClassic.every(
+      (product) =>
+        product.productType === "scrub" && product.style === "v-neck",
+    ),
+  );
+  assert.deepEqual(
+    mandarinClassic.map((product) => product.slug),
+    ["mandarin-collar-scrub-collection"],
+  );
+});
+
+test("shop scrub collections classify existing variants without changing availability", () => {
+  const classic = products.filter((product) => getScrubCollection(product) === "classic");
+  const athletic = products.filter((product) => getScrubCollection(product) === "athletic");
+  const nonScrubs = products.filter((product) => getScrubCollection(product) === null);
+
+  assert.equal(classic.length, 11);
+  assert.equal(athletic.length, 15);
+  assert.equal(nonScrubs.length, 2);
+  assert.ok(classic.every((product) => product.id.startsWith("classic-v-neck-")));
+  assert.ok(athletic.every((product) => product.productType === "scrub"));
+  assert.ok(nonScrubs.every((product) => product.productType === "lab-coat"));
+  assert.deepEqual(
+    classic.filter((product) => product.colors.includes("Black")).map((product) => product.id),
+    ["classic-v-neck-womens-black"],
+  );
+  assert.ok(classic.some((product) => product.gender === "Men" && !product.inStock));
+  assert.ok(classic.some((product) => product.gender === "Women" && product.inStock));
+});
 
 test("the selected coming-soon collections are unavailable in the trusted catalogue", () => {
   const selectedProducts = [

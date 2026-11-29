@@ -1,4 +1,4 @@
-import type { Product, ProductGender } from "@/types/product";
+import type { Product, ProductGender, ScrubCollection } from "@/types/product";
 
 const CLASSIC_V_NECK_MENS_COLOURS = [
   "Fuchsia Berry",
@@ -181,6 +181,17 @@ const CLASSIC_V_NECK_PRODUCTS: Product[] =
   });
 });
 
+const classicScrubProductIds = new Set(
+  CLASSIC_V_NECK_PRODUCTS.map((product) => product.id),
+);
+
+export function getScrubCollection(
+  product: Pick<Product, "id" | "productType">,
+): ScrubCollection | null {
+  if (product.productType !== "scrub") return null;
+  return classicScrubProductIds.has(product.id) ? "classic" : "athletic";
+}
+
 const catalogProducts: Product[] = [
   // =========================================================
   // WOMEN — LIVE — 3 COLOUR CARDS
@@ -204,16 +215,16 @@ const catalogProducts: Product[] = [
      * FINAL KRINAY SCRUB PRICING
      *
      * MRP ₹2,499
-     * Offer ₹1,699
+     * Offer ₹1,999
      */
-    price: 1899,
+    price: 1999,
 
     originalPrice: 2499,
 
     /*
      * Complete Set
      */
-    setPrice: 1899,
+    setPrice: 1999,
 
     setOriginalPrice: 2499,
 
@@ -231,7 +242,7 @@ const catalogProducts: Product[] = [
 
     bottomOriginalPrice: 1250,
 
-    discountPercent: 24,
+    discountPercent: 20,
 
     purchaseOptions: true,
 
@@ -471,16 +482,16 @@ const catalogProducts: Product[] = [
      * FINAL KRINAY SCRUB PRICING
      *
      * MRP ₹2,499
-     * Offer ₹1,699
+     * Offer ₹1,999
      */
-    price: 1899,
+    price: 1999,
 
     originalPrice: 2499,
 
     /*
      * Complete Set
      */
-    setPrice: 1899,
+    setPrice: 1999,
 
     setOriginalPrice: 2499,
 
@@ -498,7 +509,7 @@ const catalogProducts: Product[] = [
 
     bottomOriginalPrice: 1250,
 
-    discountPercent: 24,
+    discountPercent: 20,
 
     purchaseOptions: true,
 
@@ -736,16 +747,16 @@ const catalogProducts: Product[] = [
      * FINAL KRINAY SCRUB PRICING
      *
      * MRP ₹2,499
-     * Offer ₹1,599
+     * Base offer ₹1,999; Royal Blue is ₹1,599.
      */
-    price: 1599,
+    price: 1999,
 
     originalPrice: 2499,
 
     /*
      * Complete Set
      */
-    setPrice: 1599,
+    setPrice: 1999,
 
     setOriginalPrice: 2499,
 
@@ -1002,11 +1013,11 @@ const catalogProducts: Product[] = [
 
     productType: "scrub",
 
-    price: 1899,
+    price: 1999,
 
     originalPrice: 2499,
 
-    setPrice: 1899,
+    setPrice: 1999,
 
     setOriginalPrice: 2499,
 
@@ -1018,7 +1029,7 @@ const catalogProducts: Product[] = [
 
     bottomOriginalPrice: 1250,
 
-    discountPercent: 24,
+    discountPercent: 20,
 
     purchaseOptions: true,
 
@@ -1234,11 +1245,11 @@ const catalogProducts: Product[] = [
 
     productType: "scrub",
 
-    price: 1899,
+    price: 1999,
 
     originalPrice: 2499,
 
-    setPrice: 1899,
+    setPrice: 1999,
 
     setOriginalPrice: 2499,
 
@@ -1250,7 +1261,7 @@ const catalogProducts: Product[] = [
 
     bottomOriginalPrice: 1250,
 
-    discountPercent: 24,
+    discountPercent: 20,
 
     purchaseOptions: true,
 
@@ -1470,11 +1481,11 @@ const catalogProducts: Product[] = [
 
     productType: "scrub",
 
-    price: 1599,
+    price: 1999,
 
     originalPrice: 2499,
 
-    setPrice: 1599,
+    setPrice: 1999,
 
     setOriginalPrice: 2499,
 
@@ -1701,15 +1712,15 @@ const catalogProducts: Product[] = [
     style: "athletic",
     productType: "scrub",
 
-    price: 1899,
+    price: 1999,
     originalPrice: 2499,
-    setPrice: 1899,
+    setPrice: 1999,
     setOriginalPrice: 2499,
     topPrice: 949,
     topOriginalPrice: 1250,
     bottomPrice: 950,
     bottomOriginalPrice: 1250,
-    discountPercent: 24,
+    discountPercent: 20,
     purchaseOptions: true,
 
     rating: 5.0,
@@ -1818,15 +1829,15 @@ const catalogProducts: Product[] = [
     style: "athletic",
     productType: "scrub",
 
-    price: 1899,
+    price: 1999,
     originalPrice: 2499,
-    setPrice: 1899,
+    setPrice: 1999,
     setOriginalPrice: 2499,
     topPrice: 949,
     topOriginalPrice: 1250,
     bottomPrice: 950,
     bottomOriginalPrice: 1250,
-    discountPercent: 24,
+    discountPercent: 20,
     purchaseOptions: true,
 
     rating: 5.0,
@@ -1935,15 +1946,15 @@ const catalogProducts: Product[] = [
     style: "athletic",
     productType: "scrub",
 
-    price: 1899,
+    price: 1999,
     originalPrice: 2499,
-    setPrice: 1899,
+    setPrice: 1999,
     setOriginalPrice: 2499,
     topPrice: 949,
     topOriginalPrice: 1250,
     bottomPrice: 950,
     bottomOriginalPrice: 1250,
-    discountPercent: 24,
+    discountPercent: 20,
     purchaseOptions: true,
 
     rating: 5.0,
@@ -2050,15 +2061,15 @@ const catalogProducts: Product[] = [
     style: "athletic",
     productType: "scrub",
 
-    price: 1899,
+    price: 1999,
     originalPrice: 2499,
-    setPrice: 1899,
+    setPrice: 1999,
     setOriginalPrice: 2499,
     topPrice: 949,
     topOriginalPrice: 1250,
     bottomPrice: 950,
     bottomOriginalPrice: 1250,
-    discountPercent: 24,
+    discountPercent: 20,
     purchaseOptions: true,
 
     rating: 5.0,

@@ -552,6 +552,12 @@ export async function cancelOrderAndRestoreInventory(
         order.delhiveryAwb ||
         order.awbCode ||
         order.shiprocketShipmentId ||
+        (order.shippingBooking?.status &&
+          order.shippingBooking.status !== "not_started") ||
+        (order.shippingAwbOperation?.status &&
+          order.shippingAwbOperation.status !== "not_started") ||
+        (order.shippingPickupOperation?.status &&
+          order.shippingPickupOperation.status !== "not_started") ||
         (order.delhiveryOperationLockUntil &&
           order.delhiveryOperationLockUntil > new Date())
       ) {

@@ -7,6 +7,7 @@ import { Heart, Star } from "lucide-react";
 import { useInventory } from "@/context/InventoryContext";
 import { hasProductInventoryStock } from "@/lib/inventory-availability";
 import { isProductComingSoon } from "@/lib/product-availability";
+import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
 import type { Product } from "@/types/product";
 
 type ProductCardProps = {
@@ -208,13 +209,14 @@ function getScrubCardPricing(product: Product) {
     };
   }
 
-  const slug = product.slug.toLowerCase();
-
   let sellingPrice =
     product.setPrice ??
     product.price;
 
-  if (product.productType === "scrub") {
+  if (product.productType === "scrub" && product.style === "athletic") {
+    sellingPrice = getScrubSetBasePrice(product);
+  } else if (product.productType === "scrub") {
+    const slug = product.slug.toLowerCase();
     if (slug.includes("royal-blue")) {
       sellingPrice = 1599;
     } else if (
@@ -279,15 +281,19 @@ export default function ProductCard({
     product.originalPrice;
 
   const discount =
-    product.discountPercent ??
-    (originalPrice &&
-    originalPrice > sellingPrice
-      ? Math.round(
-          ((originalPrice - sellingPrice) /
-            originalPrice) *
-            100,
-        )
-      : 0);
+    product.style === "athletic" &&
+    product.slug.toLowerCase().includes("royal-blue") &&
+    originalPrice
+      ? Math.round(((originalPrice - sellingPrice) / originalPrice) * 100)
+      : product.discountPercent ??
+        (originalPrice &&
+        originalPrice > sellingPrice
+          ? Math.round(
+              ((originalPrice - sellingPrice) /
+                originalPrice) *
+                100,
+            )
+          : 0);
 
   /* =======================================================
      PRODUCT STATUS

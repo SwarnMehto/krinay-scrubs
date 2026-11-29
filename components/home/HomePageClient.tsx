@@ -22,6 +22,7 @@ import {
   useState,
 } from "react";
 import ProductCard from "@/components/product/ProductCard";
+import HeroModelUnderline from "@/components/home/HeroModelUnderline";
 import {
   getAvailableClassicVNeckProductImage,
   products,
@@ -242,190 +243,346 @@ export default function HomePageClient() {
 }
 
 function HeroSection() {
-  const heroImages = [
+  interface HeroSlide {
+    id: string;
+    imageSrc: string;
+    imageAlt: string;
+    badge: string;
+    headline: string;
+    description: string;
+    ctaText: string;
+    ctaHref: string;
+    aspectRatio: number;
+    visibleWidth: number;
+    horizontalOffset: number;
+  }
+
+  const heroSlides: HeroSlide[] = [
     {
-      src: "/images/home/hero-models.jpg",
-      alt: "Krinay Scrubs medical professionals",
+      id: "slide-1",
+      imageSrc: "/images/home/hero-purple-cutout.png",
+      aspectRatio: 1122 / 1402,
+      visibleWidth: 0.55882,
+      horizontalOffset: 0.01649,
+      imageAlt: "Premium medical scrubs for healthcare professionals",
+      badge: "Brand New",
+      headline: "Scrubs That Work As Hard As You Do",
+      description:
+        "Discover premium medical scrubs designed for comfort, confidence and everyday performance throughout demanding healthcare shifts.",
+      ctaText: "Explore Collection",
+      ctaHref: "/shop",
     },
     {
-      src: "/images/home/hero-models-2.jpg",
-      alt: "Krinay professional medical scrubs collection",
+      id: "slide-2",
+      imageSrc: "/images/home/hero-floating-women.webp",
+      aspectRatio: 1059 / 2000,
+      visibleWidth: 0.98395,
+      horizontalOffset: -0.00047,
+      imageAlt: "Women's medical scrubs collection",
+      badge: "For Her",
+      headline: "Confidence In Every Shift",
+      description:
+        "Discover stylish women's medical scrubs with comfortable fits, practical details and a professional look designed for nursing and healthcare.",
+      ctaText: "Shop Women's Scrubs",
+      ctaHref: "/shop?category=Women",
     },
     {
-      src: "/images/home/hero-models-3.jpg",
-      alt: "Krinay medical scrubs for healthcare professionals",
+      id: "slide-3",
+      imageSrc: "/images/home/hero-floating-men.webp",
+      aspectRatio: 1099 / 2000,
+      visibleWidth: 0.98453,
+      horizontalOffset: -0.00136,
+      imageAlt: "Men's medical scrubs collection",
+      badge: "For Him",
+      headline: "Professional Comfort. Everyday Performance.",
+      description:
+        "Explore men's medical scrubs designed for healthcare professionals who need comfort and flexibility throughout long working hours.",
+      ctaText: "Shop Men's Scrubs",
+      ctaHref: "/shop?category=Men",
     },
     {
-      src: "/images/home/hero-models-4.jpg",
-      alt: "Krinay medical scrubs for healthcare professionals",
+      id: "slide-4",
+      imageSrc: "/images/home/hero-floating-olive-men.webp",
+      aspectRatio: 453 / 1349,
+      visibleWidth: 0.95585,
+      horizontalOffset: 0,
+      imageAlt: "Premium medical scrubs for doctors and nurses",
+      badge: "Premium",
+      headline: "Made For The People Who Care",
+      description:
+        "Find comfortable and professional medical uniforms for doctors, nurses and healthcare professionals across India.",
+      ctaText: "Shop Now",
+      ctaHref: "/shop",
     },
     {
-      src: "/images/home/hero-models-5.jpg",
-      alt: "Krinay medical scrubs for healthcare professionals",
+      id: "slide-5",
+      imageSrc: "/images/home/hero-floating-female-coat.webp",
+      aspectRatio: 559 / 1447,
+      visibleWidth: 0.96422,
+      horizontalOffset: 0,
+      imageAlt: "Woman wearing a Krinay white medical lab coat",
+      badge: "Lab Coats",
+      headline: "Professional Lab Coats For Every Healthcare Journey.",
+      description:
+        "Explore professional lab coats for doctors, medical students and healthcare professionals across India.",
+      ctaText: "Explore Lab Coats",
+      ctaHref: "/category/lab-coats",
     },
     {
-      src: "/images/products/lab-coats/female/01-full-front-v2.jpg",
-      alt: "Krinay Flex-U Premium Medical Apron for doctors",
+      id: "slide-6",
+      imageSrc: "/images/home/community-3.jpg",
+      aspectRatio: 1086 / 1448,
+      visibleWidth: 1,
+      horizontalOffset: 0,
+      imageAlt: "Woman wearing black medical scrubs",
+      badge: "Black Scrubs",
+      headline: "Confidence In Every Detail.",
+      description:
+        "Discover comfortable black medical scrubs designed for doctors, nurses and healthcare professionals who want a professional look throughout every shift.",
+      ctaText: "Shop Black Scrubs",
+      ctaHref: "/shop?colour=Black",
     },
-    { src: "/images/products/lab-coats/male/01-full-front.jpg", 
-      alt: "Krinay Flex-U Premium Medical Apron for doctors", },
-    { src: "/images/products/shubham.jpg", 
-      alt: "Krinay medical scrubs for healthcare professionals", },
-    
-    ];
+    {
+      id: "slide-7",
+      imageSrc: "/images/home/hero-floating-olive-women.webp",
+      aspectRatio: 1273 / 2000,
+      visibleWidth: 0.99529,
+      horizontalOffset: 0.00236,
+      imageAlt: "Woman wearing olive medical scrubs",
+      badge: "Olive Scrubs",
+      headline: "Comfort For Every Shift.",
+      description:
+        "Explore medical scrubs designed for comfort and a professional look throughout your working day.",
+      ctaText: "Shop Women's Scrubs",
+      ctaHref: "/shop?category=Women",
+    },
+    {
+      id: "slide-8",
+      imageSrc: "/images/home/hero-floating-male-coat.webp",
+      aspectRatio: 666 / 1111,
+      visibleWidth: 0.97297,
+      horizontalOffset: 0,
+      imageAlt: "Man wearing a white medical lab coat",
+      badge: "Lab Coats",
+      headline: "Professional Lab Coats For Healthcare.",
+      description:
+        "Explore medical lab coats for doctors, students and healthcare professionals.",
+      ctaText: "Explore Lab Coats",
+      ctaHref: "/category/lab-coats",
+    },
+  ];
+
+  const slideCount = heroSlides.length;
 
   const [currentSlide, setCurrentSlide] = useState(0);
+  const [isHovering, setIsHovering] = useState(false);
+  const autoRotateTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const prefersReducedMotion = useRef(false);
 
+  // Check accessibility preferences
   useEffect(() => {
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      prefersReducedMotion.current = true;
+    }
+  }, []);
+
+  // Auto-rotate slides every 2 seconds
+  useEffect(() => {
+    // If reduced motion or hovering, don't set up interval
+    if (prefersReducedMotion.current || isHovering) {
+      if (autoRotateTimerRef.current !== null) {
+        clearInterval(autoRotateTimerRef.current);
+        autoRotateTimerRef.current = null;
       }
+      return;
+    }
 
-      const intervalId = window.setInterval(
-        () => {
-          setCurrentSlide((previousSlide) =>
-            (previousSlide + 1) % heroImages.length,
-          );
-        },
-        4000,
-      );
+    // Start the interval
+    const timer = setInterval(() => {
+      setCurrentSlide((current) => (current + 1) % slideCount);
+    }, 2000);
 
-    return () => window.clearInterval(intervalId);
-  }, [heroImages.length]);
+    autoRotateTimerRef.current = timer;
+
+    // Cleanup function
+    return () => {
+      if (timer !== null) {
+        clearInterval(timer);
+      }
+    };
+  }, [isHovering, slideCount]);
+
+  const goToSlide = (index: number) => {
+    setCurrentSlide(index);
+  };
+
+  const goToPreviousSlide = () => {
+    setCurrentSlide((prev) => (prev - 1 + slideCount) % slideCount);
+  };
+
+  const goToNextSlide = () => {
+    setCurrentSlide((prev) => (prev + 1) % slideCount);
+  };
+
+  const activeSlide = heroSlides[currentSlide];
 
   return (
-    <section className="relative overflow-hidden bg-[#fff7f7]">
-      <div className="pointer-events-none absolute -left-16 top-10 h-48 w-48 rounded-full bg-[#922424]/10 blur-xl sm:-left-24 sm:h-72 sm:w-72 sm:blur-3xl" />
-      <div className="pointer-events-none absolute -right-12 bottom-0 h-52 w-52 rounded-full bg-[#922424]/10 blur-xl sm:-right-20 sm:h-80 sm:w-80 sm:blur-3xl" />
+    <section
+      className="relative overflow-hidden bg-gradient-to-br from-[#fff7f7] via-white to-[#faf4f0]"
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") setIsHovering(true);
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === "mouse") setIsHovering(false);
+      }}
+    >
+      {/* Decorative background shapes */}
+      <div className="pointer-events-none absolute -left-16 top-10 h-48 w-48 rounded-full bg-[#922424]/8 blur-3xl sm:-left-24 sm:h-72 sm:w-72" />
+      <div className="pointer-events-none absolute -right-12 bottom-0 h-52 w-52 rounded-full bg-[#922424]/8 blur-3xl sm:-right-20 sm:h-80 sm:w-80" />
 
-      <div className="page-gutter relative mx-auto grid min-h-0 max-w-7xl items-center gap-4 py-4 md:min-h-[560px] md:grid-cols-[0.92fr_1.08fr] md:gap-8 md:py-8 lg:py-10">
-        <div className="min-w-0">
-          <span className="inline-flex max-w-full flex-wrap items-center rounded-full border border-[#e7cece] bg-white px-4 py-2 text-[11px] font-black uppercase tracking-[0.08em] text-[#922424] shadow-sm sm:px-6 sm:py-3 sm:text-base sm:tracking-[0.2em]">
-            For the warriors like you
-          </span>
+      <div className="page-gutter relative mx-auto max-w-7xl">
+        {/* Main hero content */}
+        <div className="relative min-h-screen grid gap-8 pt-6 pb-[72px] md:min-h-auto md:grid-cols-2 md:pb-[104px] lg:gap-12 lg:pb-[136px] items-center">
+          {/* Left column - Marketing copy */}
+          <div className="relative z-10 order-2 md:order-1 flex flex-col justify-center min-w-0">
+            {/* Badge */}
+            <span className="inline-flex max-w-fit items-center rounded-full border border-[#e7cece] bg-white px-4 py-2 text-xs font-black uppercase tracking-[0.08em] text-[#922424] shadow-sm sm:px-6 sm:py-3 sm:text-sm">
+              {activeSlide.badge}
+            </span>
 
-          <h1 className="mt-3 max-w-2xl min-w-0 break-words text-[clamp(2rem,calc(7vw+0.5rem),4rem)] font-black leading-[1.05] tracking-tight text-black sm:mt-7 sm:text-5xl lg:text-7xl">
-            Scrubs engineered for
-            <span className="block text-[#922424]">long shifts.</span>
-          </h1>
+            {/* Headline - with last word highlighted */}
+            <h1 className="mt-6 max-w-2xl text-4xl font-black leading-tight tracking-tight text-black md:text-5xl lg:mt-8 lg:text-6xl">
+              {activeSlide.headline.split(" ").map((word, i, arr) => (
+                <span key={i}>
+                  {i === arr.length - 1 ? (
+                    <span className="text-[#922424]">{word}</span>
+                  ) : (
+                    word
+                  )}{" "}
+                </span>
+              ))}
+            </h1>
 
-          <p className="mt-2 max-w-xl min-w-0 text-base leading-6 text-black/65 sm:mt-6 sm:text-lg sm:leading-8">
-            Discover professional medical scrubs built for comfort, movement
-            and confidence throughout demanding healthcare shifts.
-          </p>
+            {/* Description */}
+            <p className="mt-4 max-w-xl text-base leading-relaxed text-black/70 sm:text-lg sm:leading-8 md:mt-6">
+              {activeSlide.description}
+            </p>
 
-          <div className="mt-4 grid grid-cols-1 gap-2 min-[412px]:grid-cols-2 sm:mt-9 sm:gap-3">
+            {/* Shopping links remain available on every slide. */}
+            <div className="mt-8 flex flex-wrap gap-3 md:mt-10">
+              <Link
+                href="/shop?category=Women"
+                className="inline-flex items-center justify-center rounded-full bg-[#922424] px-5 py-3 font-black text-white transition hover:bg-[#701a1a]"
+              >
+                Shop For Her
+              </Link>
+              <Link
+                href="/shop?category=Men"
+                className="inline-flex items-center justify-center rounded-full border border-[#922424] bg-white px-5 py-3 font-black text-[#922424] transition hover:bg-[#fff7f7]"
+              >
+                Shop For Him
+              </Link>
+              <Link
+                href="/category/lab-coats"
+                className="inline-flex items-center justify-center rounded-full border border-[#922424] bg-white px-5 py-3 font-black text-[#922424] transition hover:bg-[#fff7f7]"
+              >
+                Doctors Lab Coats
+              </Link>
+            </div>
             <Link
-              href="/shop?category=Women"
-              className="flex min-h-[52px] min-w-0 items-center justify-center gap-2 rounded-full bg-[#922424] px-3 py-3 text-center text-base font-black leading-tight text-white transition hover:bg-[#701a1a]"
+              href={activeSlide.ctaHref}
+              className="mt-4 inline-flex w-fit items-center gap-2 font-bold text-[#922424] hover:underline"
             >
-              Shop For Her
-              <ArrowRight size={18} className="hidden shrink-0 sm:block" />
+              {activeSlide.ctaText}
+              <ArrowRight size={18} />
             </Link>
 
-            <Link
-              href="/shop?category=Men"
-              className="flex min-h-[52px] min-w-0 items-center justify-center gap-2 rounded-full border-2 border-black bg-white px-3 py-3 text-center text-base font-black leading-tight text-black transition hover:border-[#922424] hover:text-[#922424]"
-            >
-              Shop For Him
-              <ArrowRight size={18} className="hidden shrink-0 sm:block" />
-            </Link>
-
-            <Link
-              href="/shop?category=Lab%20Coats"
-              className="col-span-full flex min-h-[52px] min-w-0 items-center justify-center gap-2 rounded-full border-2 border-[#922424] bg-[#fff7f7] px-4 py-3 text-center text-base font-black leading-tight text-[#922424] transition hover:bg-[#922424] hover:text-white"
-            >
-              Doctors Lab Coats
-              <ArrowRight size={18} className="shrink-0" />
-            </Link>
+            {/* Trust badges */}
+            <div className="mt-8 flex flex-wrap gap-4 text-sm font-semibold text-black/60 md:mt-10">
+              <span>✓ Premium Quality Fabric</span>
+              <span>✓ Expert Crafted</span>
+            </div>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-3 text-sm font-semibold text-black/65 min-[400px]:grid-cols-2 sm:mt-9">
-            <span className="flex min-w-0 items-start gap-2">
-              <BadgeCheck size={18} className="shrink-0 text-[#922424]" />
-              Premium-quality fabric
-            </span>
+          {/* Right column - Image */}
+          <div className="relative order-1 md:order-2 w-full h-96 md:h-[500px] lg:h-[600px]">
+            {/* Slide container */}
+            <div className="absolute inset-0">
+              {heroSlides.map((slide, index) => (
+                <div
+                  key={slide.id}
+                  aria-hidden={currentSlide !== index}
+                  style={{ containerType: "size" }}
+                  className={`absolute inset-0 transition-opacity duration-700 ease-in-out motion-reduce:transition-none ${
+                    currentSlide === index
+                      ? "opacity-100"
+                      : "opacity-0 pointer-events-none"
+                  }`}
+                >
+                  <div className="absolute inset-x-0 top-0 bottom-3">
+                    <HomeImage
+                      src={slide.imageSrc}
+                      alt={slide.imageAlt}
+                      fallback="Medical scrubs model"
+                      className="object-contain object-bottom w-full h-full"
+                      priority={index === 0}
+                    />
+                  </div>
+                  <div className="pointer-events-none absolute inset-0 -translate-y-2">
+                    <HeroModelUnderline
+                      aspectRatio={slide.aspectRatio}
+                      visibleWidth={slide.visibleWidth}
+                      horizontalOffset={slide.horizontalOffset}
+                    />
+                  </div>
+                </div>
+              ))}
 
-            <span className="flex min-w-0 items-start gap-2">
-              <RefreshCcw size={18} className="shrink-0 text-[#922424]" />
-              Easy order assistance
-            </span>
+              {/* Slide counter overlay */}
+              <div className="absolute top-4 right-4 z-20 bg-black/40 backdrop-blur-sm px-3 py-2 rounded-full text-white text-sm font-semibold">
+                {currentSlide + 1} / {heroSlides.length}
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="relative min-w-0">
-          <div className="relative aspect-[4/3] min-h-[300px] w-full overflow-hidden rounded-[1.5rem] bg-[#ead7d7] shadow-xl shadow-[#922424]/10 sm:aspect-[16/10] sm:min-h-[420px] sm:rounded-[2rem] md:aspect-auto md:min-h-[500px] lg:min-h-[570px]">
-            {heroImages.map((heroImage, index) => (
-              <div
-                key={heroImage.src}
-                className={`absolute inset-0 transition-all duration-1000 ease-in-out ${
+        {/* Navigation controls */}
+        <div className="relative z-20 flex items-center justify-between gap-4 mt-12 md:mt-0 md:absolute md:bottom-8 md:left-0 md:right-0 md:px-8">
+          {/* Slide indicators */}
+          <div className="flex gap-2">
+            {heroSlides.map((_, index) => (
+              <button
+                key={index}
+                type="button"
+                aria-label={`Go to slide ${index + 1}`}
+                onClick={() => goToSlide(index)}
+                className={`h-2 rounded-full transition-all duration-300 ${
                   currentSlide === index
-                    ? "scale-100 opacity-100"
-                    : "pointer-events-none scale-[1.03] opacity-0"
+                    ? "w-8 bg-[#922424]"
+                    : "w-2 bg-black/30 hover:bg-black/50"
                 }`}
-              >
-                <HomeImage
-                  src={heroImage.src}
-                  alt={heroImage.alt}
-                  fallback={`Add hero image ${index + 1}`}
-                  className="object-contain object-center md:object-cover"
-                  priority={index === 0}
-                />
-              </div>
+              />
             ))}
-
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/75 via-black/20 to-transparent px-7 pb-8 pt-28 text-white">
-              <p className="text-xs font-bold uppercase tracking-[0.22em] text-white/75">
-                Krinay Scrubs
-              </p>
-
-              <p className="mt-2 text-2xl font-black">
-                Built for the modern healer.
-              </p>
-            </div>
-
-            <div className="absolute bottom-5 right-6 z-30 flex items-center gap-2">
-              {heroImages.map((_, index) => (
-                <button
-                  key={index}
-                  type="button"
-                  onClick={() => setCurrentSlide(index)}
-                  aria-label={`Show hero slide ${index + 1}`}
-                  className="flex h-11 min-w-11 items-center justify-center rounded-full"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`h-2.5 rounded-full border border-white/70 transition-all duration-300 ${
-                    currentSlide === index
-                      ? "w-8 bg-white"
-                      : "w-2.5 bg-white/40 hover:bg-white/70"
-                    }`}
-                  />
-                </button>
-              ))}
-            </div>
           </div>
 
-          <div className="absolute bottom-3 left-3 right-3 z-30 max-w-[calc(100%-24px)] rounded-2xl border border-[#eadada] bg-white p-3 shadow-xl sm:left-4 sm:right-auto sm:max-w-[320px] sm:p-5">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#fff0f0] text-[#922424]">
-                <Users size={21} />
-              </div>
-
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-black/50">Made for</p>
-                <p className="break-words text-sm font-black text-black">
-                  Doctors, Nurses and all the health care professionals
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="absolute right-3 top-3 z-30 rounded-2xl bg-[#922424] p-3 text-white shadow-xl sm:right-4 sm:top-8 sm:p-5">
-            <p className="text-xs font-semibold text-white/75">
-              Available sizes
-            </p>
-            <p className="mt-1 text-xl font-black">XS – 5XL</p>
+          {/* Arrow buttons */}
+          <div className="hidden sm:flex gap-2">
+            <button
+              type="button"
+              aria-label="Previous slide"
+              onClick={goToPreviousSlide}
+              className="flex items-center justify-center h-12 w-12 rounded-full border-2 border-[#922424] bg-white text-[#922424] hover:bg-[#922424] hover:text-white transition"
+            >
+              <ChevronLeft size={24} />
+            </button>
+            <button
+              type="button"
+              aria-label="Next slide"
+              onClick={goToNextSlide}
+              className="flex items-center justify-center h-12 w-12 rounded-full border-2 border-[#922424] bg-white text-[#922424] hover:bg-[#922424] hover:text-white transition"
+            >
+              <ChevronRight size={24} />
+            </button>
           </div>
         </div>
       </div>

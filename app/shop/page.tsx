@@ -8,6 +8,7 @@ import { Suspense } from "react";
 import ShopClient from "@/components/product/ShopClient";
 
 import {
+  getScrubCollection,
   products,
 } from "@/data/products";
 
@@ -561,7 +562,10 @@ export default function ShopPage() {
       >
         <ShopClient
           products={
-            products
+            products.map((product) => ({
+              ...product,
+              scrubCollection: getScrubCollection(product),
+            }))
           }
         />
       </Suspense>

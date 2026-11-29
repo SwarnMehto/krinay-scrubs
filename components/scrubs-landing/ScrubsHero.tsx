@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import HeroModelUnderline from "@/components/home/HeroModelUnderline";
 import styles from "./ScrubsLandingPage.module.css";
 
 export type ScrubsHeroColourOption = {
@@ -14,6 +15,9 @@ export type ScrubsHeroColourOption = {
   slug: string;
   productName: string;
   image: string;
+  aspectRatio: number;
+  visibleWidth: number;
+  horizontalOffset: number;
   fallbackImage?: string;
 };
 
@@ -47,8 +51,9 @@ export default function ScrubsHero({
       ? selectedOption?.fallbackImage
       : selectedOption?.image) ??
     fallbackImage;
-  const imageAlt =
-    selectedOption?.productName ?? "Krinay medical scrubs for healthcare professionals";
+  const imageAlt = selectedOption
+    ? `Model wearing ${selectedOption.productName}`
+    : "Krinay medical scrubs for healthcare professionals";
 
   return (
     <>
@@ -108,6 +113,13 @@ export default function ScrubsHero({
                 <span>KRINAY SCRUBS</span>
                 <span>Image temporarily unavailable</span>
               </div>
+            )}
+            {image && !imageUnavailable && selectedOption && !usingFallbackImage && (
+              <HeroModelUnderline
+                aspectRatio={selectedOption.aspectRatio}
+                visibleWidth={selectedOption.visibleWidth}
+                horizontalOffset={selectedOption.horizontalOffset}
+              />
             )}
           </div>
         </div>

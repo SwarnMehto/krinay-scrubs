@@ -223,9 +223,9 @@ export default function Header() {
               src="/images/logo.png"
               alt="Krinay Scrubs"
               width={80}
-              height={90}
+              height={80}
               priority
-              className="h-14 w-14 object-contain lg:h-[90px] lg:w-[80px]"
+              className="h-auto w-14 object-contain lg:w-[80px]"
             />
           </Link>
 
@@ -475,8 +475,8 @@ export default function Header() {
                   src="/images/logo.png"
                   alt="Krinay Scrubs"
                   width={80}
-                  height={90}
-                  className="h-14 w-14 object-contain"
+                  height={80}
+                  className="h-auto w-14 object-contain"
                 />
               </Link>
 

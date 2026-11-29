@@ -19,10 +19,15 @@ import ProductCard from "@/components/product/ProductCard";
 import type {
   Product,
   ProductCategory,
+  ScrubCollection,
 } from "@/types/product";
+import {
+  matchesScrubStyleFilter,
+  type ScrubStyleFilter,
+} from "@/lib/scrub-style-filter";
 
 type ShopClientProps = {
-  products: Product[];
+  products: (Product & { scrubCollection: ScrubCollection | null })[];
 };
 
 type CategoryFilter =
@@ -45,6 +50,26 @@ type StyleFilter =
   | ""
   | "athletic"
   | "v-neck";
+
+const scrubStyleGroups = [
+  {
+    label: "V-Neck",
+    options: [
+      ["v-neck-athletic", "Athletic"],
+      ["v-neck-classic", "Classic"],
+    ],
+  },
+  {
+    label: "Mandarin",
+    options: [["mandarin-classic", "Classic"]],
+  },
+] as const;
+
+const scrubStyleLabels: Record<Exclude<ScrubStyleFilter, "">, string> = {
+  "v-neck-athletic": "V-Neck · Athletic",
+  "v-neck-classic": "V-Neck · Classic",
+  "mandarin-classic": "Mandarin · Classic",
+};
 
 const categories: CategoryFilter[] = [
   "All",
@@ -199,6 +224,12 @@ export default function ShopClient({
   const [styleFilter, setStyleFilter] =
     useState<StyleFilter>("");
 
+  const [scrubCollection, setScrubCollection] =
+    useState<ScrubCollection | "">("");
+
+  const [scrubStyleFilter, setScrubStyleFilter] =
+    useState<ScrubStyleFilter>("");
+
   const [
     selectedColour,
     setSelectedColour,
@@ -258,6 +289,9 @@ export default function ShopClient({
     const urlStyle =
       searchParams.get("style") ?? "";
 
+    const urlScrubCollection = searchParams.get("scrubCollection");
+    const urlScrubStyle = searchParams.get("scrubStyle");
+
     const urlCollection =
       searchParams.get(
         "collection",
@@ -290,6 +324,19 @@ export default function ShopClient({
     setStyleFilter(
       urlStyle === "athletic" || urlStyle === "v-neck"
         ? urlStyle
+        : "",
+    );
+
+    setScrubCollection(
+      urlScrubCollection === "athletic" || urlScrubCollection === "classic"
+        ? urlScrubCollection
+        : "",
+    );
+    setScrubStyleFilter(
+      urlScrubStyle === "v-neck-athletic" ||
+        urlScrubStyle === "v-neck-classic" ||
+        urlScrubStyle === "mandarin-classic"
+        ? urlScrubStyle
         : "",
     );
 
@@ -378,6 +425,7 @@ export default function ShopClient({
 
   const selectCategory = (
     nextCategory: CategoryFilter,
+    preserveFilters = false,
   ) => {
     /*
      * Switching Men/Women/All should immediately show that
@@ -385,19 +433,23 @@ export default function ShopClient({
      * from the previous page cannot hide products.
      */
     setCategory(nextCategory);
-    setSelectedColour("");
-    setSelectedColourGroup("");
-    setCollectionFilter("");
+    if (!preserveFilters) {
+      setSelectedColour("");
+      setSelectedColourGroup("");
+      setCollectionFilter("");
+    }
 
     const params =
       new URLSearchParams(
         searchParams.toString(),
       );
 
-    params.delete("colour");
-    params.delete("color");
-    params.delete("colourGroup");
-    params.delete("collection");
+    if (!preserveFilters) {
+      params.delete("colour");
+      params.delete("color");
+      params.delete("colourGroup");
+      params.delete("collection");
+    }
 
     if (
       nextCategory !== "All"
@@ -418,6 +470,34 @@ export default function ShopClient({
         ? `/shop?${query}`
         : "/shop",
     );
+  };
+
+  const selectScrubCollection = (nextCollection: ScrubCollection | "") => {
+    setScrubCollection(nextCollection);
+    const params = new URLSearchParams(searchParams.toString());
+    if (nextCollection) {
+      params.set("scrubCollection", nextCollection);
+    } else {
+      params.delete("scrubCollection");
+    }
+    const query = params.toString();
+    router.push(query ? `/shop?${query}` : "/shop");
+  };
+
+  const selectScrubStyle = (nextStyle: ScrubStyleFilter) => {
+    setScrubStyleFilter(nextStyle);
+    setStyleFilter("");
+    setScrubCollection("");
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("style");
+    params.delete("scrubCollection");
+    if (nextStyle) {
+      params.set("scrubStyle", nextStyle);
+    } else {
+      params.delete("scrubStyle");
+    }
+    const query = params.toString();
+    router.push(query ? `/shop?${query}` : "/shop");
   };
 
   const selectColour = (
@@ -547,6 +627,13 @@ export default function ShopClient({
               !styleFilter ||
               product.style === styleFilter;
 
+            const matchesScrubCollection =
+              !scrubCollection ||
+              product.scrubCollection === scrubCollection;
+
+            const matchesScrubStyle =
+              matchesScrubStyleFilter(product, scrubStyleFilter);
+
             const matchesStock =
               !inStockOnly ||
               (product.inStock && product.stock > 0);
@@ -600,6 +687,8 @@ export default function ShopClient({
               matchesSearch &&
               matchesCategory &&
               matchesStyle &&
+              matchesScrubCollection &&
+              matchesScrubStyle &&
               matchesStock &&
               matchesColour &&
               matchesColourGroup &&
@@ -712,6 +801,8 @@ export default function ShopClient({
       search,
       category,
       styleFilter,
+      scrubCollection,
+      scrubStyleFilter,
       selectedColour,
       selectedColourGroup,
       sort,
@@ -723,6 +814,8 @@ export default function ShopClient({
     setSearch("");
     setCategory("All");
     setStyleFilter("");
+    setScrubCollection("");
+    setScrubStyleFilter("");
     setSelectedColour("");
     setSelectedColourGroup("");
     setSort("featured");
@@ -748,6 +841,49 @@ export default function ShopClient({
         </button>
       </div>
 
+      <div className="mt-7 border-t border-slate-200 pt-6">
+        <h3 className="text-sm font-bold text-slate-900">
+          Scrub Style
+        </h3>
+        <div className="mt-4 space-y-4">
+          <label className="flex cursor-pointer items-center gap-3 text-sm text-slate-600">
+            <input
+              type="radio"
+              name="scrubStyle"
+              checked={scrubStyleFilter === ""}
+              onChange={() => selectScrubStyle("")}
+              className="h-4 w-4 accent-[#922424]"
+            />
+            All Scrub Styles
+          </label>
+          {scrubStyleGroups.map((group) => (
+            <fieldset key={group.label}>
+              <legend className="text-sm font-semibold text-slate-800">
+                {group.label}
+              </legend>
+              <div className="mt-2 space-y-3 pl-3">
+                {group.options.map(([value, label]) => (
+                  <label
+                    key={value}
+                    className="flex cursor-pointer items-center gap-3 text-sm text-slate-600"
+                  >
+                    <input
+                      type="radio"
+                      name="scrubStyle"
+                      value={value}
+                      checked={scrubStyleFilter === value}
+                      onChange={() => selectScrubStyle(value)}
+                      className="h-4 w-4 accent-[#922424]"
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ))}
+        </div>
+      </div>
+
       {/* CATEGORY */}
       <div className="mt-7 border-t border-slate-200 pt-6">
         <h3 className="text-sm font-bold text-slate-900">
@@ -771,6 +907,7 @@ export default function ShopClient({
                   onChange={() =>
                     selectCategory(
                       item,
+                      true,
                     )
                   }
                   className="h-4 w-4 accent-[#922424]"
@@ -986,7 +1123,7 @@ export default function ShopClient({
                 key={item}
                 type="button"
                 onClick={() =>
-                  selectCategory(item)
+                  item === "All" ? clearFilters() : selectCategory(item)
                 }
                 className={`rounded-full border px-5 py-2.5 text-sm font-bold transition ${
                   active
@@ -1005,6 +1142,8 @@ export default function ShopClient({
         selectedColourGroup ||
         category !== "All" ||
         styleFilter ||
+        scrubCollection ||
+        scrubStyleFilter ||
         collectionFilter) && (
         <div className="mt-6 flex flex-wrap items-center gap-3">
           <span className="text-sm font-semibold text-slate-500">
@@ -1037,6 +1176,28 @@ export default function ShopClient({
               className="inline-flex items-center gap-2 rounded-full bg-[#922424] px-4 py-2 text-xs font-bold text-white"
             >
               {styleFilter === "v-neck" ? "Classic V-Neck" : "Athletic"}
+              <X size={14} />
+            </button>
+          )}
+
+          {scrubCollection && (
+            <button
+              type="button"
+              onClick={() => selectScrubCollection("")}
+              className="inline-flex items-center gap-2 rounded-full bg-[#922424] px-4 py-2 text-xs font-bold text-white"
+            >
+              {scrubCollection === "classic" ? "Classic Scrubs" : "Athletic Scrubs"}
+              <X size={14} />
+            </button>
+          )}
+
+          {scrubStyleFilter && (
+            <button
+              type="button"
+              onClick={() => selectScrubStyle("")}
+              className="inline-flex items-center gap-2 rounded-full bg-[#922424] px-4 py-2 text-xs font-bold text-white"
+            >
+              {scrubStyleLabels[scrubStyleFilter]}
               <X size={14} />
             </button>
           )}

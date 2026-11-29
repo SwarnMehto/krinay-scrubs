@@ -7,9 +7,31 @@ import {
   getInventoryStock,
   hasProductInventoryStock,
 } from "../lib/inventory-availability.ts";
+import { products } from "../data/products.ts";
+import { getProductSizeSurcharge } from "../lib/size-pricing.ts";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
+
+function loadPrepareOrderItems() {
+  const source = readFileSync(new URL("../app/api/orders/route.ts", import.meta.url), "utf8");
+  const js = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  const orderModule = { exports: {} };
+  const mocks = {
+    "@/data/products": { products },
+    "@/lib/size-pricing": { getProductSizeSurcharge },
+  };
+  runInThisContext(
+    `(function(require, module, exports) { ${js}\n exports.prepareOrderItems = prepareOrderItems; })`,
+  )(
+    (name) => mocks[name] ?? (name.startsWith("@/") ? {} : require(name)),
+    orderModule,
+    orderModule.exports,
+  );
+  return orderModule.exports.prepareOrderItems;
+}
 
 function createInventoryHarness(initialStock) {
   const orders = new Map();
@@ -195,6 +217,43 @@ test("catalog inventory availability is color- and size-specific", () => {
   );
 });
 
+test("single-size Classic sets reserve both selected sizes and use live stock", async () => {
+  const prepareOrderItems = loadPrepareOrderItems();
+  const product = products.find((item) => item.id === "classic-v-neck-womens-black");
+  assert.ok(product);
+  const [item] = prepareOrderItems([{
+    productId: product.id,
+    color: "Black",
+    size: "M",
+    quantity: 50,
+  }]);
+
+  assert.equal(item.purchaseType, "set");
+  assert.equal(item.topSize, "M");
+  assert.equal(item.bottomSize, "M");
+  assert.equal(item.basePrice, product.price);
+
+  const harness = createInventoryHarness([{
+    productId: product.id,
+    color: "Black",
+    topStock: [{ size: "M", stock: 50 }],
+    bottomStock: [{ size: "M", stock: 50 }],
+  }]);
+  await harness.service.createOrderWithInventoryReservation({
+    ...makeOrder(),
+    items: [item],
+  });
+  assert.equal(harness.inventory[0].topStock[0].stock, 0);
+  assert.equal(harness.inventory[0].bottomStock[0].stock, 0);
+  await assert.rejects(
+    harness.service.createOrderWithInventoryReservation({
+      ...makeOrder(),
+      items: [{ ...item, quantity: 1 }],
+    }),
+    /does not have enough stock/,
+  );
+});
+
 test("atomic stock condition prevents negative inventory and rolls back partial variant deductions", async () => {
   const harness = createInventoryHarness(makeInventory(1));
   const { createOrderWithInventoryReservation } = harness.service;
@@ -296,4 +355,18 @@ test("expired prepaid reservation and valid cancellation restore stock idempoten
     alreadyCancelled: true,
   });
   assert.equal(codHarness.inventory[0].topStock[0].stock, 2);
+});
+
+test("unknown shipping outcomes block cancellation and stock restoration", async () => {
+  const harness = createInventoryHarness(makeInventory(2));
+  const order = await harness.service.createOrderWithInventoryReservation(makeOrder());
+  harness.orders.get(order._id).shippingBooking = {
+    status: "unknown",
+    reconciliationStatus: "required",
+  };
+  await assert.rejects(
+    harness.service.cancelOrderAndRestoreInventory(order._id),
+    /active or created shipment/,
+  );
+  assert.equal(harness.inventory[0].topStock[0].stock, 1);
 });

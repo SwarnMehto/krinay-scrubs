@@ -7,6 +7,11 @@ import { products } from "@/data/products";
 import { connectDatabase } from "@/lib/mongodb";
 
 import { getAuthenticatedUserOrNull } from "@/lib/auth/account";
+import {
+  checkoutRequestIdentity,
+  ensureCheckoutIdempotencyIndex,
+  findCheckoutOrder,
+} from "@/lib/checkout-idempotency";
 import { safelyNotifyConfirmedOrder } from "@/lib/order-notifications";
 import {
   createOrderWithInventoryReservation,
@@ -16,6 +21,7 @@ import { calculateOrderCharges } from "@/lib/shipping";
 import { calculateCouponDiscount } from "@/lib/coupon";
 import { assertValidApronEmbroidery } from "@/lib/is-apron-product";
 import { getProductSizeSurcharge } from "@/lib/size-pricing";
+import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
 import {
   COMING_SOON_PURCHASE_MESSAGE,
   isProductComingSoon,
@@ -65,6 +71,48 @@ function createOrderNumber() {
 
   return `KRN${year}${month}${day}${randomNumber}`;
 
+}
+
+function checkoutReplayResponse(
+  order: NonNullable<Awaited<ReturnType<typeof findCheckoutOrder>>>,
+  requestHash: string,
+) {
+  if (order.checkoutRequestHash !== requestHash) {
+    return NextResponse.json(
+      { success: false, message: "This checkout key was already used for a different order." },
+      { status: 409 },
+    );
+  }
+  if (
+    order.orderStatus === "cancelled" ||
+    (order.paymentStatus === "pending" &&
+      (order.inventoryReservationStatus === "released" ||
+        (order.inventoryReservationExpiresAt &&
+          order.inventoryReservationExpiresAt.getTime() <= Date.now())))
+  ) {
+    return NextResponse.json(
+      { success: false, message: "This checkout can no longer be resumed. Please contact support before placing another order." },
+      { status: 409 },
+    );
+  }
+  return NextResponse.json({
+    success: true,
+    message: "Existing checkout returned.",
+    order: {
+      id: order._id.toString(),
+      orderNumber: order.orderNumber,
+      invoiceAccessToken: order.invoiceAccessToken,
+      paymentMethod: order.paymentMethod,
+      paymentStatus: order.paymentStatus,
+      orderStatus: order.orderStatus,
+      shipmentApprovalStatus: order.shipmentApprovalStatus,
+      shiprocketSynced: Boolean(order.shiprocketOrderId && order.shiprocketShipmentId),
+      shiprocketOrderId: order.shiprocketOrderId,
+      shiprocketShipmentId: order.shiprocketShipmentId,
+      pricing: order.pricing,
+      createdAt: order.createdAt,
+    },
+  });
 }
 
 function validateCustomer(
@@ -205,15 +253,15 @@ const ALLOWED_EMBROIDERY_COLOURS = new Set([
 
  * Complete Set:
 
- * - Royal Blue: ₹1,899
+ * - Athletic Royal Blue: ₹1,599
 
- * - Airforce Blue: ₹1,899
+ * - Airforce Blue: ₹1,999
 
- * - Black: ₹1,899
+ * - Black: ₹1,999
 
  *
 
- * Top / Bottom are split so their total matches the set price.
+ * Top / Bottom retain their individual prices.
 
  */
 
@@ -227,7 +275,7 @@ const SCRUB_COLOR_PRICES: Record<
 
   "Royal Blue": {
 
-    set: 1599,
+    set: 1999,
 
     top: 799,
 
@@ -237,7 +285,7 @@ const SCRUB_COLOR_PRICES: Record<
 
   "Airforce Blue": {
 
-    set: 1899,
+    set: 1999,
 
     top: 949,
 
@@ -247,7 +295,7 @@ const SCRUB_COLOR_PRICES: Record<
 
   Black: {
 
-    set: 1899,
+    set: 1999,
 
     top: 949,
 
@@ -257,7 +305,7 @@ const SCRUB_COLOR_PRICES: Record<
 
   Wine: {
 
-    set: 1899,
+    set: 1999,
 
     top: 949,
 
@@ -267,7 +315,7 @@ const SCRUB_COLOR_PRICES: Record<
 
   Olive: {
 
-    set: 1899,
+    set: 1999,
 
     top: 949,
 
@@ -610,9 +658,11 @@ function prepareOrderItems(
 
         quantity < 1 ||
 
-        quantity >
+        (quantity >
 
-        product.stock
+        product.stock &&
+
+        (product.productType !== "scrub" || product.purchaseOptions))
 
       ) {
 
@@ -797,7 +847,10 @@ function prepareOrderItems(
 
                 ? colorPrice.bottom
 
-                : colorPrice.set
+                  : product.style === "athletic" &&
+                      requestedColor.toLowerCase() === "royal blue"
+                    ? getScrubSetBasePrice(product, requestedColor)
+                    : colorPrice.set
 
             : purchaseType === "top"
 
@@ -1232,15 +1285,15 @@ function prepareOrderItems(
 
         purchaseType:
 
-          "",
+          product.productType === "scrub" ? "set" : "",
 
         topSize:
 
-          "",
+          product.productType === "scrub" ? requestedSize : "",
 
         bottomSize:
 
-          "",
+          product.productType === "scrub" ? requestedSize : "",
 
         size:
 
@@ -1408,6 +1461,24 @@ export async function POST(
     const body =
 
       (await request.json()) as CreateOrderInput;
+
+    const key = request.headers.get("x-checkout-idempotency-key")?.trim() ?? "";
+    let identity: ReturnType<typeof checkoutRequestIdentity>;
+    try {
+      identity = checkoutRequestIdentity(key, body);
+    } catch {
+      return NextResponse.json(
+        { success: false, message: "A valid checkout idempotency key is required." },
+        { status: 400 },
+      );
+    }
+
+    await connectDatabase();
+    await ensureCheckoutIdempotencyIndex();
+    const existingOrder = await findCheckoutOrder(identity.key);
+    if (existingOrder) {
+      return checkoutReplayResponse(existingOrder, identity.requestHash);
+    }
 
     const customerError =
 
@@ -1639,13 +1710,18 @@ export async function POST(
 
      */
 
-    const order =
+    let order: Awaited<ReturnType<typeof createOrderWithInventoryReservation>>;
 
-      await createOrderWithInventoryReservation(
+    try {
+      order = await createOrderWithInventoryReservation(
 
         {
 
           orderNumber,
+
+          checkoutIdempotencyKey: identity.key,
+
+          checkoutRequestHash: identity.requestHash,
 
           invoiceAccessToken,
 
@@ -1817,6 +1893,18 @@ export async function POST(
         },
 
       );
+    } catch (error) {
+      if (
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        error.code === 11000
+      ) {
+        const winner = await findCheckoutOrder(identity.key);
+        if (winner) return checkoutReplayResponse(winner, identity.requestHash);
+      }
+      throw error;
+    }
 
     let shiprocketSynced =
 

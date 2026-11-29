@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Heart, Star } from "lucide-react";
 
 import { isProductComingSoon } from "@/lib/product-availability";
+import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
 import type { Product } from "@/types/product";
 
 type CollectionProductCardProps = {
@@ -177,26 +178,26 @@ export default function CollectionProductCard({
    * =========================================================
    */
 
-  const sellingPrice =
-    product.setPrice ??
-    product.price;
+  const sellingPrice = getScrubSetBasePrice(product);
 
   const originalPrice =
     product.setOriginalPrice ??
     product.originalPrice;
 
   const discount =
-    product.discountPercent ??
-    (originalPrice &&
-    originalPrice >
-      sellingPrice
-      ? Math.round(
-          ((originalPrice -
-            sellingPrice) /
-            originalPrice) *
-            100,
-        )
-      : 0);
+    product.style === "athletic" &&
+    product.slug.toLowerCase().includes("royal-blue") &&
+    originalPrice
+      ? Math.round(((originalPrice - sellingPrice) / originalPrice) * 100)
+      : product.discountPercent ??
+        (originalPrice &&
+        originalPrice > sellingPrice
+          ? Math.round(
+              ((originalPrice - sellingPrice) /
+                originalPrice) *
+                100,
+            )
+          : 0);
 
   /*
    * =========================================================

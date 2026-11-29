@@ -1,30 +1,22 @@
-import crypto from "crypto";
+import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 
 import { connectDatabase } from "@/lib/mongodb";
 import { requireAdmin } from "@/lib/require-admin";
 import { getDelhiveryConfigurationStatus } from "@/lib/delhivery";
+import { selectShippingProvider } from "@/lib/shipping-booking";
 import Order from "@/models/Order";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const auth = await requireAdmin();
-  if (!auth) {
-    return NextResponse.json(
-      { success: false, message: "Unauthorized." },
-      { status: 401 },
-    );
+  if (!(await requireAdmin())) {
+    return NextResponse.json({ success: false, message: "Unauthorized." }, { status: 401 });
   }
-
   try {
     await connectDatabase();
-    const orders = await Order.find({})
-      .sort({ createdAt: -1 })
-      .limit(200)
-      .lean();
-
+    const orders = await Order.find({}).sort({ createdAt: -1 }).limit(200).lean();
     return NextResponse.json({
       success: true,
       delhivery: getDelhiveryConfigurationStatus(),
@@ -37,7 +29,16 @@ export async function GET() {
         paymentMethod: order.paymentMethod,
         paymentStatus: order.paymentStatus,
         orderStatus: order.orderStatus,
+        selectedShippingProvider: order.selectedShippingProvider ?? "",
+        bookingStatus: order.shippingBooking?.status ?? "not_started",
+        reconciliationStatus: order.shippingBooking?.reconciliationStatus ?? "not_required",
+        quotes: {
+          shiprocket: order.shippingProviders?.shiprocket?.quote ?? null,
+          delhivery: order.shippingProviders?.delhivery?.quote ?? null,
+        },
         activeShippingProvider: order.activeShippingProvider ?? "",
+        shiprocketOrderId: order.shiprocketOrderId ?? "",
+        shiprocketShipmentId: order.shiprocketShipmentId ?? "",
         courierName: order.courierName ?? "",
         awbCode: order.awbCode ?? "",
         trackingUrl: order.trackingUrl ?? "",
@@ -50,167 +51,56 @@ export async function GET() {
           pickupRequestId: order.delhiveryPickupRequestId ?? "",
           pickupStatus: order.delhiveryPickupStatus ?? "not_requested",
           operationStatus: order.delhiveryOperationStatus ?? "idle",
-          lastError: order.delhiveryLastError ?? "",
           trackingUrl: order.delhiveryTrackingUrl ?? "",
         },
         createdAt: order.createdAt,
       })),
     });
-  } catch (error) {
-    console.error("[ADMIN_SHIPPING_GET_ERROR]", error);
-    return NextResponse.json(
-      { success: false, message: "Unable to load shipping orders." },
-      { status: 500 },
-    );
+  } catch {
+    console.error("[ADMIN_SHIPPING_GET_ERROR]");
+    return NextResponse.json({ success: false, message: "Unable to load shipping orders." }, { status: 500 });
   }
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAdmin();
-  if (!auth) {
-    return NextResponse.json(
-      { success: false, message: "Unauthorized." },
-      { status: 401 },
-    );
+  if (!(await requireAdmin())) {
+    return NextResponse.json({ success: false, message: "Unauthorized." }, { status: 401 });
   }
-
   try {
-    const body = await request.json();
-    const orderId = String(body.orderId ?? "").trim();
-    if (!orderId) {
+    const body: unknown = await request.json();
+    if (!body || typeof body !== "object" || !("action" in body) || body.action !== "select") {
       return NextResponse.json(
-        { success: false, message: "Order ID is required." },
-        { status: 400 },
-      );
-    }
-
-    await connectDatabase();
-    let order = await Order.findById(orderId);
-    if (!order) {
-      return NextResponse.json(
-        { success: false, message: "Order not found." },
-        { status: 404 },
-      );
-    }
-
-    if (order.orderStatus === "cancelled") {
-      return NextResponse.json(
-        { success: false, message: "Cancelled orders cannot be shipped." },
-        { status: 409 },
-      );
-    }
-
-    if (order.delhiveryShipmentRef || order.delhiveryAwb) {
-      return NextResponse.json({
-        success: true,
-        alreadyCreated: true,
-        message: "Delhivery shipment already exists for this order.",
-      });
-    }
-
-    if (
-      order.delhiveryOperationLockUntil &&
-      order.delhiveryOperationLockUntil.getTime() > Date.now()
-    ) {
-      return NextResponse.json(
-        { success: false, message: "Shipment creation is already in progress." },
-        { status: 409 },
-      );
-    }
-
-    if (order.paymentMethod === "prepaid" && order.paymentStatus !== "paid") {
-      return NextResponse.json(
-        { success: false, message: "Prepaid payment is not verified." },
-        { status: 400 },
-      );
-    }
-
-    if (order.paymentMethod === "cod" && order.paymentStatus !== "cod_pending") {
-      return NextResponse.json(
-        { success: false, message: "COD payment status is not eligible." },
-        { status: 400 },
-      );
-    }
-
-    if (!/^\d{6}$/.test(order.customer.pinCode)) {
-      return NextResponse.json(
-        { success: false, message: "Invalid customer PIN code." },
-        { status: 400 },
-      );
-    }
-
-    const operationToken =
-      crypto.randomBytes(16).toString("hex");
-    const now = new Date();
-    const claimedOrder =
-      await Order.findOneAndUpdate(
-        {
-          _id: order._id,
-          orderStatus: { $ne: "cancelled" },
-          $or: [
-            { delhiveryOperationLockUntil: null },
-            { delhiveryOperationLockUntil: { $exists: false } },
-            { delhiveryOperationLockUntil: { $lte: now } },
-          ],
-        },
-        {
-          $set: {
-            delhiveryOperationToken: operationToken,
-            delhiveryOperationStatus: "processing",
-            delhiveryOperationLockUntil:
-              new Date(now.getTime() + 2 * 60 * 1000),
-          },
-        },
-        { new: true },
-      );
-
-    if (!claimedOrder) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Order is cancelled or shipment creation is already in progress.",
-        },
-        { status: 409 },
-      );
-    }
-
-    order = claimedOrder;
-
-    const delhivery = getDelhiveryConfigurationStatus();
-    if (!delhivery.configured) {
-      order.delhiveryOperationStatus = "failed";
-      order.delhiveryLastError =
-        `Delhivery configuration missing: ${delhivery.missing.join(", ")}`;
-      await order.save();
-
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Delhivery account configuration is incomplete.",
-          missing: delhivery.missing,
-        },
+        { success: false, message: "Shipment booking is not available in this phase." },
         { status: 503 },
       );
     }
-
-    order.delhiveryOperationStatus = "unknown_timeout";
-    order.delhiveryLastError =
-      "Delhivery API specification is not yet wired for account-specific production endpoints.";
-    await order.save();
-
+    if (
+      !("orderId" in body) ||
+      typeof body.orderId !== "string" ||
+      !mongoose.Types.ObjectId.isValid(body.orderId) ||
+      !("provider" in body) ||
+      (body.provider !== "shiprocket" && body.provider !== "delhivery")
+    ) {
+      return NextResponse.json({ success: false, message: "A valid order and provider are required." }, { status: 400 });
+    }
+    await connectDatabase();
+    const selected = await selectShippingProvider(body.orderId, body.provider);
+    if (selected) {
+      return NextResponse.json({ success: true, selectedShippingProvider: body.provider, message: "Provider selected. Booking remains disabled." });
+    }
+    const existing = await Order.findById(body.orderId).select("selectedShippingProvider").lean();
+    if (!existing) {
+      return NextResponse.json({ success: false, message: "Order not found." }, { status: 404 });
+    }
+    if (existing.selectedShippingProvider === body.provider) {
+      return NextResponse.json({ success: true, selectedShippingProvider: body.provider, message: "Provider was already selected. Booking remains disabled." });
+    }
     return NextResponse.json(
-      {
-        success: false,
-        message:
-          "Delhivery manifest operation is blocked until the official account-specific API specification is verified.",
-      },
-      { status: 503 },
+      { success: false, message: "Provider selection is unavailable: the order is ineligible, already selected, or has existing shipping activity." },
+      { status: 409 },
     );
-  } catch (error) {
-    console.error("[ADMIN_DELHIVERY_MANIFEST_ERROR]", error);
-    return NextResponse.json(
-      { success: false, message: "Unable to process shipment request." },
-      { status: 500 },
-    );
+  } catch {
+    console.error("[ADMIN_SHIPPING_SELECT_ERROR]");
+    return NextResponse.json({ success: false, message: "Unable to select shipping provider." }, { status: 500 });
   }
 }

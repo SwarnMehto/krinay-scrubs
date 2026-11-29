@@ -58,7 +58,9 @@ import {
   isProductComingSoon,
 } from "@/lib/product-availability";
 import { calculateOrderCharges } from "@/lib/shipping";
+import { clearCheckoutAttempt, getCheckoutAttemptKey } from "@/lib/checkout-session";
 import { getProductSizeSurcharge } from "@/lib/size-pricing";
+import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
 import { trackEvent } from "@/lib/fbpixel";
 
 import { loadRazorpayScript } from "@/lib/loadRazorpay";
@@ -530,7 +532,7 @@ export default function CheckoutPage() {
 
       "royal blue": {
 
-        set: 1599,
+        set: 1999,
 
         top: 799,
 
@@ -540,7 +542,7 @@ export default function CheckoutPage() {
 
       "airforce blue": {
 
-        set: 1899,
+        set: 1999,
 
         top: 949,
 
@@ -550,7 +552,7 @@ export default function CheckoutPage() {
 
       airforce: {
 
-        set: 1899,
+        set: 1999,
 
         top: 949,
 
@@ -560,7 +562,7 @@ export default function CheckoutPage() {
 
       black: {
 
-        set: 1899,
+        set: 1999,
 
         top: 949,
 
@@ -570,7 +572,7 @@ export default function CheckoutPage() {
 
       wine: {
 
-        set: 1899,
+        set: 1999,
 
         top: 949,
 
@@ -580,7 +582,7 @@ export default function CheckoutPage() {
 
       olive: {
 
-        set: 1899,
+        set: 1999,
 
         top: 949,
 
@@ -606,7 +608,10 @@ export default function CheckoutPage() {
 
             ? colorPrice.bottom
 
-            : colorPrice.set;
+            : product.style === "athletic" &&
+                normalizeColor(item.color) === "royal blue"
+              ? getScrubSetBasePrice(product, item.color)
+              : colorPrice.set;
 
       const sizeSurcharge =
         item.purchaseType === "set"
@@ -1521,6 +1526,7 @@ export default function CheckoutPage() {
 
           );
 
+          clearCheckoutAttempt();
           clearCart();
 
           if (typeof window !== "undefined") {
@@ -1686,17 +1692,7 @@ export default function CheckoutPage() {
 
        */
 
-      const response = await fetch("/api/orders", {
-
-        method: "POST",
-
-        headers: {
-
-          "Content-Type": "application/json",
-
-        },
-
-        body: JSON.stringify({
+      const orderBody = JSON.stringify({
 
           customer: {
 
@@ -1730,8 +1726,15 @@ export default function CheckoutPage() {
 
           items: cart,
 
-        }),
-
+        });
+      const checkoutKey = await getCheckoutAttemptKey(orderBody);
+      const response = await fetch("/api/orders", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-checkout-idempotency-key": checkoutKey,
+        },
+        body: orderBody,
       });
 
       const result =
@@ -1752,6 +1755,7 @@ export default function CheckoutPage() {
 
       ) {
 
+        if (response.status === 400) clearCheckoutAttempt();
         throw new Error(
 
           result.message ||
@@ -1772,6 +1776,14 @@ export default function CheckoutPage() {
 
       if (checkoutPaymentMethod === "prepaid") {
 
+        if (result.order.paymentStatus === "paid") {
+          clearCheckoutAttempt();
+          clearCart();
+          router.push(
+            `/order-success?orderNumber=${encodeURIComponent(result.order.orderNumber)}&token=${encodeURIComponent(result.order.invoiceAccessToken)}&shippingCharge=${encodeURIComponent(String(result.order.pricing.shippingCharge))}&total=${encodeURIComponent(String(result.order.pricing.total))}`,
+          );
+          return;
+        }
         await openRazorpayCheckout({
           krinayOrderId: result.order.id,
 
@@ -1811,6 +1823,7 @@ export default function CheckoutPage() {
 
       );
 
+      clearCheckoutAttempt();
       clearCart();
 
       if (typeof window !== "undefined") {

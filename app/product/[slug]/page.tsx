@@ -8,6 +8,7 @@ import {
   getProductBySlug,
   products,
 } from "@/data/products";
+import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
 
 /*
  * =========================================================
@@ -420,11 +421,14 @@ export default async function ProductPage({
    */
 
   const productPrice =
-    Number(
-      productData.price ??
-        productData.setPrice ??
-        0,
-    );
+    productData.style === "athletic" &&
+    productData.slug.toLowerCase().includes("royal-blue")
+      ? getScrubSetBasePrice(productData)
+      : Number(
+          productData.price ??
+            productData.setPrice ??
+            0,
+        );
 
   /*
    * =======================================================

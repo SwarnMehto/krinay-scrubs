@@ -245,7 +245,9 @@ export default function ScrubsLandingPage({
 
   return (
     <div className={styles.page}>
-      <HomeHero />
+      <div className={styles.heroSlider}>
+        <HomeHero />
+      </div>
       <ScrubsColourPanel options={heroColourOptions} />
 
       <section className={styles.trustBar} aria-label="Shopping information">

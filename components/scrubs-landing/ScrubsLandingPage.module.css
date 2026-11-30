@@ -9,6 +9,10 @@
   overflow-x: clip;
 }
 
+.heroSlider > section {
+  background-image: linear-gradient(122deg, #d9effc 0%, #b9ddf2 45%, #e8f5fb 100%);
+}
+
 .policyLinks a:hover {
   color: var(--burgundy);
   text-decoration: underline;

@@ -10,14 +10,13 @@ import {
 } from "lucide-react";
 
 import type { HomeTestimonial } from "@/data/homepage";
+import HomeHero from "@/components/home/HomeHero";
 import { isProductComingSoon } from "@/lib/product-availability";
 import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
 import type { Product } from "@/types/product";
 
 import imageStyles from "../product/ProductImage.module.css";
-import ScrubsHero, {
-  type ScrubsHeroColourOption,
-} from "./ScrubsHero";
+import ScrubsColourPanel from "./ScrubsColourPanel";
 import styles from "./ScrubsLandingPage.module.css";
 
 type ScrubsLandingPageProps = {
@@ -83,47 +82,21 @@ const faqs = [
 ];
 
 const featuredColourVariants = [
-  {
-    name: "Royal Blue",
-    slug: "womens-athletic-scrub-set-royal-blue",
-    image: "/images/scrubs-landing/floating-royal-blue.webp",
-    aspectRatio: 555 / 1615,
-    visibleWidth: 0.96757,
-    horizontalOffset: 0,
-  },
-  {
-    name: "Airforce Blue",
-    slug: "womens-athletic-scrub-set-airforce-blue",
-    image: "/images/scrubs-landing/floating-airforce-blue.webp",
-    aspectRatio: 545 / 1658,
-    visibleWidth: 0.96514,
-    horizontalOffset: -0.00092,
-  },
-  {
-    name: "Black",
-    slug: "womens-athletic-scrub-set-black",
-    image: "/images/scrubs-landing/floating-black.webp",
-    aspectRatio: 522 / 1629,
-    visibleWidth: 0.96169,
-    horizontalOffset: 0,
-  },
-  {
-    name: "Wine",
-    slug: "womens-athletic-scrub-set-wine",
-    image: "/images/scrubs-landing/floating-wine.webp",
-    aspectRatio: 646 / 2000,
-    visibleWidth: 0.98452,
-    horizontalOffset: 0,
-  },
-  {
-    name: "Mediterranean Olive",
-    slug: "womens-athletic-scrub-set-mediterranean-olive",
-    image: "/images/scrubs-landing/floating-olive.webp",
-    aspectRatio: 469 / 1421,
-    visibleWidth: 0.96162,
-    horizontalOffset: 0.00213,
-  },
+  { name: "Royal Blue", slug: "womens-athletic-scrub-set-royal-blue" },
+  { name: "Airforce Blue", slug: "womens-athletic-scrub-set-airforce-blue" },
+  { name: "Black", slug: "womens-athletic-scrub-set-black" },
+  { name: "Wine", slug: "womens-athletic-scrub-set-wine" },
+  { name: "Mediterranean Olive", slug: "womens-athletic-scrub-set-mediterranean-olive" },
 ] as const;
+
+function getHeroColourOptions(products: Product[]) {
+  return featuredColourVariants.flatMap(({ name, slug }) => {
+    const product = products.find(
+      (item) => item.slug === slug && item.gender === "Women" && item.inStock,
+    );
+    return product ? [{ name, slug: product.slug }] : [];
+  });
+}
 
 function getColours(products: Product[]) {
   const colours = new Map<string, string>();
@@ -139,34 +112,6 @@ function getColours(products: Product[]) {
 
   return [...colours.values()].sort((first, second) =>
     first.localeCompare(second),
-  );
-}
-
-function getHeroColourOptions(products: Product[]) {
-  return featuredColourVariants.flatMap(
-    ({ name, slug, image, aspectRatio, visibleWidth, horizontalOffset }): ScrubsHeroColourOption[] => {
-      const product = products.find(
-        (item) =>
-          item.slug === slug &&
-          item.gender === "Women" &&
-          item.inStock,
-      );
-
-      return product
-        ? [
-            {
-              name,
-              slug: product.slug,
-              productName: product.name,
-              image,
-              aspectRatio,
-              visibleWidth,
-              horizontalOffset,
-              fallbackImage: product.image,
-            },
-          ]
-        : [];
-    },
   );
 }
 
@@ -295,18 +240,13 @@ export default function ScrubsLandingPage({
   products,
   testimonials,
 }: ScrubsLandingPageProps) {
-  const featuredProduct =
-    products.find((product) => product.inStock && product.isBestseller) ??
-    products[0];
   const colours = getColours(products);
   const heroColourOptions = getHeroColourOptions(products);
 
   return (
     <div className={styles.page}>
-      <ScrubsHero
-        options={heroColourOptions}
-        fallbackImage={featuredProduct?.image}
-      />
+      <HomeHero />
+      <ScrubsColourPanel options={heroColourOptions} />
 
       <section className={styles.trustBar} aria-label="Shopping information">
         <div>

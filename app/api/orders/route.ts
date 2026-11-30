@@ -13,6 +13,7 @@ import {
   findCheckoutOrder,
 } from "@/lib/checkout-idempotency";
 import { safelyNotifyConfirmedOrder } from "@/lib/order-notifications";
+import { safelyRunAutomaticShiprocketSync } from "@/lib/shiprocket-order-sync";
 import {
   createOrderWithInventoryReservation,
   releaseExpiredPrepaidReservations,
@@ -1719,6 +1720,8 @@ export async function POST(
 
           orderNumber,
 
+          shiprocketAutoSyncEligible: true,
+
           checkoutIdempotencyKey: identity.key,
 
           checkoutRequestHash: identity.requestHash,
@@ -1914,28 +1917,10 @@ export async function POST(
 
       "";
 
-    /*
-
-     * COD order ko immediately Shiprocket panel
-
-     * me create kar do.
-
-     *
-
-     * Prepaid order yahan sync nahi hoga.
-
-     *
-
-     * Payment verification route successful hone
-
-     * ke baad Shiprocket par create hoga.
-
-     */
-
     if (isCodOrder) {
-      shiprocketSynced = false;
-      shiprocketError =
-        "Automatic shipping is disabled. Use the manual Ready to Pickup action.";
+      const sync = await safelyRunAutomaticShiprocketSync(order._id.toString());
+      shiprocketSynced = sync.status === "synced";
+      shiprocketError = shiprocketSynced ? "" : sync.message;
     }
 
     /*

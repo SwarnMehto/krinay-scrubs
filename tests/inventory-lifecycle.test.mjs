@@ -370,3 +370,16 @@ test("unknown shipping outcomes block cancellation and stock restoration", async
   );
   assert.equal(harness.inventory[0].topStock[0].stock, 1);
 });
+
+test("Shiprocket sync attempts block cancellation and stock restoration", async () => {
+  for (const status of ["processing", "synced", "unknown"]) {
+    const harness = createInventoryHarness(makeInventory(2));
+    const order = await harness.service.createOrderWithInventoryReservation(makeOrder());
+    harness.orders.get(order._id).shiprocketSync = { status };
+    await assert.rejects(
+      harness.service.cancelOrderAndRestoreInventory(order._id),
+      /active or created shipment/,
+    );
+    assert.equal(harness.inventory[0].topStock[0].stock, 1);
+  }
+});

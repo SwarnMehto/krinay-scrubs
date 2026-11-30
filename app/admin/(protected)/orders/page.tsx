@@ -31,6 +31,7 @@ type ShippingOrder = {
   paymentMethod: "cod" | "prepaid";
   paymentStatus: string;
   orderStatus: string;
+  inventoryDeducted: boolean;
   selectedShippingProvider: Provider | "";
   bookingStatus: string;
   reconciliationStatus: string;
@@ -38,6 +39,12 @@ type ShippingOrder = {
   activeShippingProvider: string;
   shiprocketOrderId: string;
   shiprocketShipmentId: string;
+  shiprocketAutoSyncEligible: boolean;
+  createdAt: string;
+  shiprocketSync: {
+    status: "not_started" | "processing" | "synced" | "unknown";
+    errorCode: string;
+  };
   awbCode: string;
   courierName: string;
   delhivery: {
@@ -55,9 +62,21 @@ type ShippingOrder = {
 export default function AdminOrdersShippingPage() {
   const [orders, setOrders] = useState<ShippingOrder[]>([]);
   const [configuration, setConfiguration] = useState<{ configured: boolean; missing: string[] }>();
+  const [shiprocketSyncEnabled, setShiprocketSyncEnabled] = useState(false);
+  const [novemberCandidates, setNovemberCandidates] = useState<Array<{
+    id: string;
+    orderNumber: string;
+    customerName: string;
+    createdAt: string;
+  }> | null>(null);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState("");
   const [message, setMessage] = useState("");
+  const [verification, setVerification] = useState<Record<string, {
+    status: "found" | "not_found" | "verification_failed";
+    errorCode?: string;
+  }>>({});
+  const [verifyingNovember, setVerifyingNovember] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -71,6 +90,8 @@ export default function AdminOrdersShippingPage() {
       if (!response.ok) throw new Error(data.message || "Unable to load orders.");
       setOrders(data.orders ?? []);
       setConfiguration(data.delhivery);
+      setShiprocketSyncEnabled(data.shiprocketSyncEnabled === true);
+      setNovemberCandidates(data.novemberShiprocketCandidates);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to load orders.");
     } finally {
@@ -83,7 +104,7 @@ export default function AdminOrdersShippingPage() {
   }, [load]);
 
   async function selectProvider(orderId: string, provider: Provider) {
-    if (!window.confirm(`Select ${provider} for this order? This selection cannot be changed here. No shipment will be booked.`)) return;
+    if (!window.confirm(`Select ${provider} for this order? This selection cannot be changed here.${provider === "shiprocket" ? " If enabled and eligible, Shiprocket order creation runs automatically." : " No shipment will be booked."}`)) return;
     setProcessingId(orderId);
     setMessage("");
     try {
@@ -123,11 +144,88 @@ export default function AdminOrdersShippingPage() {
     }
   }
 
+  async function syncShiprocket(orderId: string) {
+    if (!window.confirm("Create this order in Shiprocket? Confirm account automation is disabled before continuing.")) return;
+    setProcessingId(orderId);
+    setMessage("");
+    try {
+      const response = await fetch("/api/admin/shipping", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sync-shiprocket", orderId }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Shiprocket sync failed.");
+      setMessage(data.message);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Shiprocket sync failed.");
+    } finally {
+      await load();
+      setProcessingId("");
+    }
+  }
+
+  async function verifyNovember() {
+    if (!novemberCandidates) return;
+    setVerifyingNovember(true);
+    setMessage("");
+    setVerification({});
+    try {
+      for (const candidate of novemberCandidates) {
+        try {
+          const response = await fetch("/api/admin/shipping", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "verify-november", orderId: candidate.id }),
+          });
+          const data = await response.json();
+          const status = response.ok && (data.status === "found" || data.status === "not_found")
+            ? data.status : "verification_failed";
+          const errorCode = status === "verification_failed" && typeof data.errorCode === "string" &&
+            /^(MISSING_SHIPROCKET_API_EMAIL|MISSING_SHIPROCKET_API_PASSWORD|TIMEOUT|VERIFICATION_FAILED|AUTH_HTTP_\d{3}|PROVIDER_HTTP_\d{3})$/.test(data.errorCode)
+            ? data.errorCode : undefined;
+          setVerification((previous) => ({ ...previous, [candidate.id]: { status, errorCode } }));
+        } catch {
+          setVerification((previous) => ({ ...previous, [candidate.id]: { status: "verification_failed" } }));
+        }
+      }
+    } finally {
+      setVerifyingNovember(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-6xl">
         <h1 className="text-2xl font-black text-slate-950">Order Shipping</h1>
-        <p className="mt-2 text-sm text-slate-600">Quotes and shipment booking are not connected yet. Selecting a provider does not create a shipment.</p>
+        <p className="mt-2 text-sm text-slate-600">Quotes and AWB/pickup booking are not connected. When enabled, eligible new orders are assigned to Shiprocket automatically.</p>
+        {novemberCandidates !== null && (
+          <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+            <p>November 2026: {novemberCandidates.length} locally eligible candidates without recorded Shiprocket activity.
+              Verify these against Shiprocket before considering backfill. Results are temporary and can become stale; order creation remains blocked.</p>
+            <button
+              type="button"
+              onClick={() => void verifyNovember()}
+              disabled={verifyingNovember || novemberCandidates.length === 0}
+              className="mt-3 rounded-xl bg-[#922424] px-4 py-2 font-black text-white disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {verifyingNovember ? "VERIFYING..." : "VERIFY NOVEMBER ORDERS"}
+            </button>
+            <ul className="mt-3 space-y-2">
+              {novemberCandidates.map((candidate) => (
+                <li key={candidate.id}>
+                  {candidate.orderNumber} — {candidate.customerName} — {new Date(candidate.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST — {
+                    verification[candidate.id]?.status === "found" ? "FOUND" :
+                      verification[candidate.id]?.status === "not_found" ? "NOT FOUND" :
+                        verification[candidate.id]?.status === "verification_failed"
+                          ? `VERIFICATION FAILED${verification[candidate.id].errorCode ? ` (${verification[candidate.id].errorCode})` : ""}`
+                          : "Not verified"
+                  }
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {configuration && !configuration.configured && (
           <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
             Delhivery is blocked until configuration is supplied: {configuration.missing.join(", ")}
@@ -171,6 +269,9 @@ export default function AdminOrdersShippingPage() {
                   <p><strong>Selected provider:</strong> {order.selectedShippingProvider || "Not selected"}</p>
                   <p><strong>Booking:</strong> {order.bookingStatus}</p>
                   <p><strong>Reconciliation:</strong> {order.reconciliationStatus}</p>
+                  <p><strong>Shiprocket sync:</strong> {order.shiprocketSync.status}
+                    {order.shiprocketSync.errorCode ? ` (${order.shiprocketSync.errorCode})` : ""}
+                  </p>
                   <p><strong>Shiprocket AWB:</strong> {order.awbCode || "Not assigned"}</p>
                   <p><strong>AWB:</strong> {order.delhivery.awb || "Not created"}</p>
                   <p><strong>Delhivery status:</strong> {order.delhivery.status}</p>
@@ -193,6 +294,10 @@ export default function AdminOrdersShippingPage() {
                       order.delhivery.pickupRequestId ||
                       order.delhivery.operationStatus !== "idle",
                     );
+                    const createdAt = new Date(order.createdAt).getTime();
+                    const novemberBackfillBlocked = !order.shiprocketAutoSyncEligible &&
+                      createdAt >= Date.parse("2026-10-31T18:30:00Z") &&
+                      createdAt < Date.parse("2026-11-30T18:30:00Z");
                     return (
                       <section key={provider} className="rounded-xl border border-slate-200 p-4 text-sm">
                         <h2 className="font-black">{provider === "shiprocket" ? "Shiprocket" : "Delhivery"}</h2>
@@ -210,6 +315,31 @@ export default function AdminOrdersShippingPage() {
                         >
                           {order.selectedShippingProvider === provider ? "SELECTED" : "SELECT PROVIDER"}
                         </button>
+                        {provider === "shiprocket" && order.selectedShippingProvider === "shiprocket" && (
+                          <div className="mt-3">
+                            {!shiprocketSyncEnabled && <p>Shiprocket sync is disabled pending account verification.</p>}
+                            {novemberBackfillBlocked && <p>November backfill is blocked pending authoritative reconciliation.</p>}
+                            {order.shiprocketSync.status === "unknown" && (
+                              <p>Reconcile with Shiprocket before any retry.</p>
+                            )}
+                            {order.shiprocketSync.status === "processing" && (
+                              <p>Sync in progress. If it remains here, reconcile with Shiprocket before retrying.</p>
+                            )}
+                            <button
+                              type="button"
+                              disabled={!shiprocketSyncEnabled || novemberBackfillBlocked || processingId === order.id ||
+                                order.shiprocketSync.status !== "not_started" || legacyActivity ||
+                                order.bookingStatus !== "not_started" || !order.inventoryDeducted ||
+                                !["confirmed", "processing"].includes(order.orderStatus) ||
+                                !((order.paymentMethod === "cod" && order.paymentStatus === "cod_pending") ||
+                                  (order.paymentMethod === "prepaid" && order.paymentStatus === "paid"))}
+                              onClick={() => void syncShiprocket(order.id)}
+                              className="mt-2 rounded-xl bg-[#922424] px-4 py-2 font-black text-white disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              SYNC TO SHIPROCKET
+                            </button>
+                          </div>
+                        )}
                       </section>
                     );
                   })}

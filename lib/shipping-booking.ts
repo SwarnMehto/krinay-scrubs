@@ -28,6 +28,7 @@ const noLegacyShipment: QueryFilter<OrderDocument> = {
   "shippingProviders.delhivery.pickupRequestId": { $in: ["", null] },
   "shippingAwbOperation.status": { $in: ["not_started", null] },
   "shippingPickupOperation.status": { $in: ["not_started", null] },
+  "shiprocketSync.status": { $in: [null] },
 };
 
 const eligibleOrder: QueryFilter<OrderDocument> = {
@@ -38,6 +39,21 @@ const eligibleOrder: QueryFilter<OrderDocument> = {
     { paymentMethod: "prepaid", paymentStatus: "paid" },
   ],
 };
+
+export const november2026Start = new Date("2026-10-31T18:30:00Z");
+export const november2026End = new Date("2026-11-30T18:30:00Z");
+
+export async function listNovemberShiprocketCandidates() {
+  return Order.find({
+    ...noLegacyShipment,
+    ...eligibleOrder,
+    orderStatus: "confirmed",
+    createdAt: { $gte: november2026Start, $lt: november2026End },
+    shiprocketAutoSyncEligible: { $ne: true },
+    selectedShippingProvider: { $in: ["shiprocket", null] },
+    "shippingBooking.status": { $in: ["not_started", null] },
+  }).select("orderNumber customer.fullName createdAt").sort({ createdAt: 1, _id: 1 }).lean();
+}
 
 export async function selectShippingProvider(orderId: string, provider: ShippingProvider) {
   return Order.findOneAndUpdate(
@@ -94,5 +110,70 @@ export async function markShippingBookingUnknown(orderId: string, token: string)
       },
     },
     { new: true, runValidators: true },
+  );
+}
+
+export async function claimShiprocketSync(orderId: string, automatic = false) {
+  const token = crypto.randomUUID();
+  const filter: QueryFilter<OrderDocument> = {
+      _id: orderId,
+      ...noLegacyShipment,
+      ...eligibleOrder,
+      ...(automatic ? {
+        orderStatus: "confirmed",
+        shiprocketAutoSyncEligible: true,
+      } : {
+        $and: [{
+          $or: [
+            { shiprocketAutoSyncEligible: true },
+            { createdAt: { $lt: november2026Start } },
+            { createdAt: { $gte: november2026End } },
+          ],
+        }],
+      }),
+      "shippingBooking.status": { $in: ["not_started", null] },
+  };
+  const now = new Date();
+  const fields = {
+    "shiprocketSync.status": "processing",
+    "shiprocketSync.attemptToken": token,
+    "shiprocketSync.startedAt": now,
+  };
+  let order = await Order.findOneAndUpdate(
+    { ...filter, selectedShippingProvider: "shiprocket" },
+    { $set: fields },
+    { new: true, runValidators: true },
+  );
+  if (!order && automatic) {
+    order = await Order.findOneAndUpdate(
+      { ...filter, selectedShippingProvider: null },
+      { $set: { ...fields, selectedShippingProvider: "shiprocket", shippingProviderSelectedAt: now } },
+      { new: true, runValidators: true },
+    );
+  }
+  return order ? { order, token } : null;
+}
+
+export async function finishShiprocketSync(
+  orderId: string,
+  token: string,
+  status: "synced" | "unknown",
+  errorCode = "",
+  result?: { orderId: string; shipmentId: string; awbCode: string; courierName: string },
+) {
+  return Order.updateOne(
+    { _id: orderId, "shiprocketSync.status": "processing", "shiprocketSync.attemptToken": token },
+    { $set: {
+      "shiprocketSync.status": status,
+      "shiprocketSync.completedAt": new Date(),
+      "shiprocketSync.errorCode": errorCode,
+      ...(result ? {
+        shiprocketOrderId: result.orderId,
+        shiprocketShipmentId: result.shipmentId,
+        ...(result.awbCode ? { awbCode: result.awbCode } : {}),
+        ...(result.courierName ? { courierName: result.courierName } : {}),
+      } : {}),
+    } },
+    { runValidators: true },
   );
 }

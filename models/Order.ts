@@ -407,6 +407,8 @@ const whatsappAttemptSchema = new Schema(
     providerCode: { type: String, default: "" },
     message: { type: String, default: "" },
     requestId: { type: String, default: "" },
+    httpStatus: { type: Number },
+    responseBody: { type: String, default: "" },
   },
   { _id: false },
 );
@@ -424,6 +426,8 @@ const whatsappNotificationSchema = new Schema(
     providerCode: { type: String },
     message: { type: String },
     requestId: { type: String },
+    httpStatus: { type: Number },
+    responseBody: { type: String },
     attempts: { type: [whatsappAttemptSchema], default: undefined },
   },
   { _id: false },
@@ -487,6 +491,20 @@ const shippingBookingSchema = new Schema(
       enum: ["", "BOOKING_OUTCOME_UNKNOWN", "PROVIDER_UNAVAILABLE", "PROVIDER_REJECTED", "INVALID_RESPONSE"],
       default: "",
     },
+  },
+  { _id: false },
+);
+
+const shiprocketSyncSchema = new Schema(
+  {
+    status: {
+      type: String,
+      enum: ["processing", "synced", "unknown"],
+    },
+    attemptToken: { type: String },
+    startedAt: { type: Date },
+    completedAt: { type: Date },
+    errorCode: { type: String },
   },
   { _id: false },
 );
@@ -620,6 +638,16 @@ const orderSchema = new Schema(
       type: String,
       default: "",
       trim: true,
+    },
+
+    shiprocketSync: {
+      type: shiprocketSyncSchema,
+      default: undefined,
+    },
+
+    shiprocketAutoSyncEligible: {
+      type: Boolean,
+      default: false,
     },
 
     awbCode: {

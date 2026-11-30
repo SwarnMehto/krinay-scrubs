@@ -8,6 +8,18 @@ const SHIPROCKET_BASE_URL =
 type JsonObject =
   Record<string, unknown>;
 
+export class ShiprocketRequestError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+  }
+}
+
+class ShiprocketAuthenticationError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+  }
+}
+
 type ShiprocketTokenCache = {
   token: string;
   refreshAfter: number;
@@ -169,6 +181,7 @@ function getApiErrorMessage(
 
 export async function getShiprocketToken(
   forceRefresh = false,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (
     !forceRefresh &&
@@ -210,6 +223,7 @@ export async function getShiprocketToken(
           }),
 
         cache: "no-store",
+        signal,
       },
     );
 
@@ -219,11 +233,12 @@ export async function getShiprocketToken(
     );
 
   if (!response.ok) {
-    throw new Error(
+    throw new ShiprocketAuthenticationError(
       getApiErrorMessage(
         payload,
         `Shiprocket authentication failed (${response.status}).`,
       ),
+      response.status,
     );
   }
 
@@ -261,7 +276,7 @@ async function shiprocketRequest(
   retryAuth = true,
 ): Promise<unknown> {
   const token =
-    await getShiprocketToken();
+    await getShiprocketToken(false, init.signal ?? undefined);
 
   const response =
     await fetch(
@@ -294,6 +309,7 @@ async function shiprocketRequest(
 
     await getShiprocketToken(
       true,
+      init.signal ?? undefined,
     );
 
     return shiprocketRequest(
@@ -309,15 +325,117 @@ async function shiprocketRequest(
     );
 
   if (!response.ok) {
-    throw new Error(
+    throw new ShiprocketRequestError(
       getApiErrorMessage(
         payload,
         `Shiprocket API failed (${response.status}).`,
       ),
+      response.status,
     );
   }
 
   return payload;
+}
+
+export async function verifyShiprocketOrderByChannelId(orderNumber: string) {
+  if (!process.env.SHIPROCKET_API_EMAIL?.trim()) {
+    return { status: "verification_failed", errorCode: "MISSING_SHIPROCKET_API_EMAIL" } as const;
+  }
+  if (!process.env.SHIPROCKET_API_PASSWORD?.trim()) {
+    return { status: "verification_failed", errorCode: "MISSING_SHIPROCKET_API_PASSWORD" } as const;
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    if (!orderNumber || orderNumber.trim() !== orderNumber) {
+      throw new Error("Invalid order reference.");
+    }
+
+    let expectedTotal: number | undefined;
+    let expectedPages: number | undefined;
+    let expectedPageSize: number | undefined;
+    let seenCount = 0;
+    let found = false;
+    for (let page = 1; page <= 100; page++) {
+      const params = new URLSearchParams({
+        filter_by: "channel_order_id",
+        filter: orderNumber,
+        page: String(page),
+        per_page: "100",
+      });
+      const payload = asObject(await shiprocketRequest(`/orders?${params}`, {
+        method: "GET",
+        signal: controller.signal,
+      }));
+      const pagination = asObject(asObject(payload.meta).pagination);
+      const { total, count, per_page: pageSize, current_page: currentPage, total_pages: totalPages } = pagination;
+      const records = payload.data;
+      if (!Array.isArray(records) ||
+          typeof total !== "number" || !Number.isSafeInteger(total) || total < 0 ||
+          typeof count !== "number" || !Number.isSafeInteger(count) || count !== records.length ||
+          typeof pageSize !== "number" || !Number.isSafeInteger(pageSize) || pageSize < 1 ||
+          typeof currentPage !== "number" || !Number.isSafeInteger(currentPage) || currentPage !== page ||
+          typeof totalPages !== "number" || !Number.isSafeInteger(totalPages) || totalPages < 0 ||
+          payload.success === false ||
+          (typeof payload.status === "string" && ["error", "failed", "failure"].includes(payload.status.toLowerCase())) ||
+          (typeof payload.status_code === "number" && payload.status_code >= 400) || payload.error ||
+          (payload.errors != null && payload.errors !== "" &&
+            !(Array.isArray(payload.errors) && payload.errors.length === 0))) {
+        throw new Error("Invalid pagination response.");
+      }
+      const totalNumber = total;
+      const pageSizeNumber = pageSize;
+      const pagesNumber = totalPages;
+      const validPages = totalNumber === 0
+        ? pagesNumber === 0 || pagesNumber === 1
+        : pagesNumber === Math.ceil(totalNumber / pageSizeNumber);
+      if (!validPages || page > Math.max(pagesNumber, 1) ||
+          records.length > pageSizeNumber ||
+          (page < pagesNumber && records.length !== pageSizeNumber) ||
+          (expectedTotal !== undefined && (totalNumber !== expectedTotal ||
+            pagesNumber !== expectedPages || pageSizeNumber !== expectedPageSize))) {
+        throw new Error("Incomplete pagination response.");
+      }
+      expectedTotal = totalNumber;
+      expectedPages = pagesNumber;
+      expectedPageSize = pageSizeNumber;
+      for (const record of records) {
+        const channelOrderId = asObject(record).channel_order_id;
+        if (typeof channelOrderId !== "string" || !channelOrderId) {
+          throw new Error("Invalid order reference in response.");
+        }
+        if (channelOrderId === orderNumber) found = true;
+      }
+      seenCount += records.length;
+      const next = asObject(pagination.links).next;
+      if (page < pagesNumber) {
+        if (next != null) {
+          if (typeof next !== "string") throw new Error("Invalid next page.");
+          const nextUrl = new URL(next);
+          if (nextUrl.origin !== new URL(SHIPROCKET_BASE_URL).origin ||
+              nextUrl.pathname !== "/v1/external/orders" ||
+              nextUrl.searchParams.get("page") !== String(page + 1)) {
+            throw new Error("Invalid next page.");
+          }
+        }
+      } else {
+        if (next || seenCount !== totalNumber) throw new Error("Incomplete search.");
+        return { status: found ? "found" : "not_found" } as const;
+      }
+    }
+    throw new Error("Pagination limit exceeded.");
+  } catch (error) {
+    const errorCode = controller.signal.aborted
+      ? "TIMEOUT"
+      : error instanceof ShiprocketAuthenticationError
+        ? `AUTH_HTTP_${error.status}`
+      : error instanceof ShiprocketRequestError
+        ? `PROVIDER_HTTP_${error.status}`
+        : "VERIFICATION_FAILED";
+    return { status: "verification_failed", errorCode } as const;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 /*
@@ -544,6 +662,7 @@ function getPackageDetails(
 export async function syncOrderToShiprocket(
   order:
     InstanceType<typeof Order>,
+  signal?: AbortSignal,
 ) {
   /*
    * Already Shiprocket me create ho chuka
@@ -715,21 +834,10 @@ export async function syncOrderToShiprocket(
           JSON.stringify(
             createPayload,
           ),
+        signal,
       },
+      false,
     );
-
-  /*
-   * =====================================
-   * RESPONSE DEBUG
-   * =====================================
-   */
-  console.log(
-    "[SHIPROCKET_CREATE_ORDER_RESPONSE]",
-    order.orderNumber,
-    JSON.stringify(
-      payload,
-    ),
-  );
 
   const result =
     asObject(
@@ -758,6 +866,16 @@ export async function syncOrderToShiprocket(
     asObject(
       result.order,
     );
+
+  if (
+    result.success === false ||
+    (typeof result.status === "string" && ["error", "failed", "failure"].includes(result.status.toLowerCase())) ||
+    (typeof result.status_code === "number" && result.status_code >= 400) ||
+    (result.errors != null && result.errors !== "" &&
+      !(Array.isArray(result.errors) && result.errors.length === 0))
+  ) {
+    throw new Error("Shiprocket rejected the order request.");
+  }
 
   /*
    * Try multiple possible response shapes.
@@ -793,50 +911,14 @@ export async function syncOrderToShiprocket(
       orderData.shipment_id,
     );
 
-  /*
-   * =====================================
-   * IMPORTANT DEBUG ERROR
-   * =====================================
-   *
-   * Agar Shiprocket HTTP 200 de raha hai
-   * but IDs nahi de raha, ab exact raw
-   * response error me milega.
-   */
   if (
     !shiprocketOrderId ||
     !shiprocketShipmentId
   ) {
-    const rawResponse =
-      JSON.stringify(
-        payload,
-      );
-
-    console.error(
-      "[SHIPROCKET_CREATE_ORDER_MISSING_IDS]",
-      {
-        orderNumber:
-          order.orderNumber,
-
-        payload:
-          rawResponse,
-      },
-    );
-
     throw new Error(
-      `Shiprocket IDs response me nahi mile. Raw response: ${rawResponse}`,
+      "Shiprocket order response did not contain both IDs.",
     );
   }
-
-  /*
-   * =====================================
-   * SAVE SHIPROCKET IDS
-   * =====================================
-   */
-  order.shiprocketOrderId =
-    shiprocketOrderId;
-
-  order.shiprocketShipmentId =
-    shiprocketShipmentId;
 
   /*
    * AWB / courier may be absent because
@@ -867,35 +949,6 @@ export async function syncOrderToShiprocket(
         responseData.courier_company_name,
     );
 
-  if (awbCode) {
-    order.awbCode =
-      awbCode;
-  }
-
-  if (courierName) {
-    order.courierName =
-      courierName;
-  }
-
-  /*
-   * =====================================
-   * SAVE IN MONGODB
-   * =====================================
-   */
-  await order.save();
-
-  console.log(
-    "[SHIPROCKET_SYNC_SUCCESS]",
-    {
-      orderNumber:
-        order.orderNumber,
-
-      shiprocketOrderId,
-
-      shiprocketShipmentId,
-    },
-  );
-
   /*
    * =====================================
    * IMPORTANT
@@ -913,15 +966,7 @@ export async function syncOrderToShiprocket(
    *
    * bhi call NAHI kar rahe.
    *
-   * Therefore:
-   *
-   * Customer order
-   * → Shiprocket panel me order create
-   * → STOP
-   *
-   * Courier selection → manual
-   * AWB → manual
-   * Pickup scheduling → manual
+   * Account-level automation must be verified separately.
    */
   return {
     orderId:
@@ -931,12 +976,10 @@ export async function syncOrderToShiprocket(
       shiprocketShipmentId,
 
     awbCode:
-      order.awbCode ||
-      "",
+      awbCode,
 
     courierName:
-      order.courierName ||
-      "",
+      courierName,
   };
 }
 

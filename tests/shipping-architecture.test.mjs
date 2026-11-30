@@ -14,7 +14,7 @@ function loadModule(relativePath, overrides = {}) {
   const file = path.join(root, relativePath);
   const source = readFileSync(file, "utf8");
   const code = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2017, esModuleInterop: true },
   }).outputText;
   const mod = { exports: {} };
   const localRequire = createRequire(file);
@@ -38,11 +38,20 @@ function atPath(object, key) {
 function matches(object, filter) {
   return Object.entries(filter).every(([key, condition]) => {
     if (key === "$or") return condition.some((entry) => matches(object, entry));
+    if (key === "$and") return condition.every((entry) => matches(object, entry));
     const value = atPath(object, key);
     if (condition && typeof condition === "object" && "$in" in condition) {
       return condition.$in.some((candidate) =>
         candidate === null ? value == null : value === candidate,
       );
+    }
+    if (condition && typeof condition === "object" && !(condition instanceof Date)) {
+      return Object.entries(condition).every(([operator, candidate]) => {
+        if (operator === "$ne") return value !== candidate;
+        if (operator === "$lt") return value != null && value < candidate;
+        if (operator === "$gte") return value != null && value >= candidate;
+        throw new Error(`Unsupported test operator: ${operator}`);
+      });
     }
     return condition === null ? value == null : value === condition;
   });
@@ -141,11 +150,532 @@ test("legacy shipments, unpaid orders, inventory holds and cancellation cannot b
   assert.ok(await prepaid.service.selectShippingProvider(prepaid.order._id, "shiprocket"));
 });
 
+function shiprocketSyncHarness(paymentMethod = "cod", admin = true) {
+  const order = {
+    _id: "507f1f77bcf86cd799439011",
+    orderNumber: "TEST-ORDER",
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    orderStatus: "confirmed",
+    inventoryDeducted: true,
+    paymentMethod,
+    paymentStatus: paymentMethod === "cod" ? "cod_pending" : "paid",
+    selectedShippingProvider: "shiprocket",
+    customer: { fullName: "Test", phone: "9876543210", addressLine1: "Test street",
+      city: "Test", state: "Test", pinCode: "123456", country: "India" },
+    items: [{ productId: "test", name: "Test", size: "M", color: "Blue", quantity: 1, price: 100 }],
+    pricing: { shippingCharge: 0, codCharge: 0, discount: 0, subtotal: 100 },
+    async save() {},
+  };
+  const Order = {
+    async findOneAndUpdate(filter, update) {
+      if (!matches(order, filter)) return null;
+      for (const [key, value] of Object.entries(update.$set)) setPath(order, key, value);
+      return order;
+    },
+    async updateOne(filter, update) {
+      if (!matches(order, filter)) return { matchedCount: 0 };
+      for (const [key, value] of Object.entries(update.$set)) setPath(order, key, value);
+      return { matchedCount: 1 };
+    },
+    findById() {
+      return { select: () => ({ lean: async () => ({ selectedShippingProvider: order.selectedShippingProvider }) }) };
+    },
+  };
+  const model = { __esModule: true, default: Order };
+  const booking = loadModule("lib/shipping-booking.ts", { "@/models/Order": model });
+  const shiprocket = loadModule("lib/shiprocket.ts", { "@/models/Order": model });
+  const sync = loadModule("lib/shiprocket-order-sync.ts", {
+    "@/lib/shipping-booking": booking,
+    "@/lib/shiprocket": shiprocket,
+  });
+  const route = loadModule("app/api/admin/shipping/route.ts", {
+    "next/server": { NextResponse: { json: (body, init = {}) => ({ body, status: init.status ?? 200 }) } },
+    "@/lib/require-admin": { requireAdmin: async () => admin ? {} : null },
+    "@/lib/mongodb": { connectDatabase: async () => {} },
+    "@/lib/delhivery": { getDelhiveryConfigurationStatus: () => ({ configured: false, missing: [] }) },
+    "@/lib/shipping-booking": booking,
+    "@/lib/shiprocket-order-sync": sync,
+    "@/models/Order": model,
+  });
+  const request = () => new Request("http://local/api/admin/shipping", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "http://local" },
+    body: JSON.stringify({ action: "sync-shiprocket", orderId: order._id }),
+  });
+  return { order, model: Order, route, request, sync, booking };
+}
+
+async function withMockShiprocket(run) {
+  const keys = ["SHIPROCKET_ADMIN_SYNC_ENABLED", "SHIPROCKET_API_EMAIL", "SHIPROCKET_API_PASSWORD", "SHIPROCKET_PICKUP_LOCATION"];
+  const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  const originalFetch = globalThis.fetch;
+  process.env.SHIPROCKET_ADMIN_SYNC_ENABLED = "true";
+  process.env.SHIPROCKET_API_EMAIL = "test@example.test";
+  process.env.SHIPROCKET_API_PASSWORD = "mock-password";
+  process.env.SHIPROCKET_PICKUP_LOCATION = "test-warehouse";
+  try {
+    await run();
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  }
+}
+
+test("admin Shiprocket sync handles COD and prepaid once under concurrent clicks", async () => {
+  await withMockShiprocket(async () => {
+    for (const paymentMethod of ["cod", "prepaid"]) {
+      const { order, route, request } = shiprocketSyncHarness(paymentMethod);
+      const paths = [];
+      globalThis.fetch = async (url, options) => {
+        paths.push(new URL(url).pathname);
+        if (url.endsWith("/auth/login")) return Response.json({ token: "mock-token" });
+        assert.ok(url.endsWith("/orders/create/adhoc"));
+        assert.equal(JSON.parse(options.body).payment_method, paymentMethod === "cod" ? "COD" : "Prepaid");
+        return Response.json({ order_id: 123, shipment_id: 456 });
+      };
+      const results = await Promise.all([route.POST(request()), route.POST(request())]);
+      assert.deepEqual(results.map((result) => result.status).sort(), [200, 409]);
+      assert.equal(order.shiprocketSync.status, "synced");
+      assert.equal(order.shiprocketOrderId, "123");
+      assert.equal(order.shiprocketShipmentId, "456");
+      assert.deepEqual(paths, ["/v1/external/auth/login", "/v1/external/orders/create/adhoc"]);
+      assert.equal((await route.POST(request())).status, 409);
+      assert.equal(paths.length, 2);
+    }
+  });
+});
+
+test("disabled, ineligible or Delhivery-selected orders cannot call Shiprocket", async () => {
+  await withMockShiprocket(async () => {
+    const { order, route, request } = shiprocketSyncHarness();
+    let calls = 0;
+    globalThis.fetch = async () => { calls++; throw new Error("unexpected network request"); };
+    delete process.env.SHIPROCKET_ADMIN_SYNC_ENABLED;
+    assert.equal((await route.POST(request())).status, 503);
+    process.env.SHIPROCKET_ADMIN_SYNC_ENABLED = "true";
+    order.selectedShippingProvider = "delhivery";
+    assert.equal((await route.POST(request())).status, 409);
+    order.selectedShippingProvider = "shiprocket";
+    order.paymentMethod = "prepaid";
+    order.paymentStatus = "pending";
+    assert.equal((await route.POST(request())).status, 409);
+    order.paymentStatus = "paid";
+    order.delhiveryAwb = "existing";
+    assert.equal((await route.POST(request())).status, 409);
+    assert.equal(calls, 0);
+  });
+});
+
+test("November backfill lists only local candidates and blocks existing November orders", async () => {
+  const base = {
+    orderStatus: "confirmed", inventoryDeducted: true, paymentMethod: "cod",
+    paymentStatus: "cod_pending", createdAt: new Date("2026-10-31T18:30:00Z"),
+  };
+  const orders = [
+    base,
+    { ...base, createdAt: new Date("2026-11-30T18:29:59.999Z") },
+    { ...base, createdAt: new Date("2026-10-31T18:29:59.999Z") },
+    { ...base, createdAt: new Date("2026-11-30T18:30:00Z") },
+    { ...base, orderStatus: "cancelled" },
+    { ...base, paymentMethod: "prepaid", paymentStatus: "pending" },
+    { ...base, shiprocketOrderId: "existing" },
+    { ...base, shiprocketSync: { status: "unknown" } },
+    { ...base, selectedShippingProvider: "delhivery" },
+    { ...base, shiprocketAutoSyncEligible: true },
+  ];
+  const booking = loadModule("lib/shipping-booking.ts", {
+    "@/models/Order": { __esModule: true, default: {
+      find: (filter) => ({
+        select: () => ({ sort: () => ({ lean: async () => orders.filter((order) => matches(order, filter)) }) }),
+      }),
+    } },
+  });
+  assert.equal((await booking.listNovemberShiprocketCandidates()).length, 2);
+  await withMockShiprocket(async () => {
+    const { order, route, request, sync } = shiprocketSyncHarness();
+    order.createdAt = base.createdAt;
+    globalThis.fetch = async () => { throw new Error("unexpected network request"); };
+    assert.equal((await route.POST(request())).status, 409);
+    assert.equal((await sync.safelyRunAutomaticShiprocketSync(order._id)).status, "unavailable");
+    assert.equal(order.shiprocketSync, undefined);
+  });
+});
+
+test("automatic sync atomically selects Shiprocket for new eligible orders", async () => {
+  await withMockShiprocket(async () => {
+    for (const paymentMethod of ["cod", "prepaid"]) {
+      const { order, sync } = shiprocketSyncHarness(paymentMethod);
+      let creates = 0;
+      globalThis.fetch = async (url) => {
+        if (url.endsWith("/auth/login")) return Response.json({ token: "mock-token" });
+        assert.ok(url.endsWith("/orders/create/adhoc"));
+        creates++;
+        return Response.json({ order_id: 123, shipment_id: 456 });
+      };
+      assert.equal((await sync.safelyRunAutomaticShiprocketSync(order._id)).status, "unavailable");
+      order.shiprocketAutoSyncEligible = true;
+      process.env.SHIPROCKET_ADMIN_SYNC_ENABLED = "false";
+      assert.equal((await sync.safelyRunAutomaticShiprocketSync(order._id)).status, "disabled");
+      process.env.SHIPROCKET_ADMIN_SYNC_ENABLED = "true";
+      order.selectedShippingProvider = "delhivery";
+      assert.equal((await sync.safelyRunAutomaticShiprocketSync(order._id)).status, "unavailable");
+      order.selectedShippingProvider = undefined;
+      const correctPaymentStatus = order.paymentStatus;
+      order.paymentStatus = "pending";
+      assert.equal((await sync.safelyRunAutomaticShiprocketSync(order._id)).status, "unavailable");
+      order.paymentStatus = correctPaymentStatus;
+      const results = await Promise.all([
+        sync.safelyRunAutomaticShiprocketSync(order._id),
+        sync.safelyRunAutomaticShiprocketSync(order._id),
+      ]);
+      assert.deepEqual(results.map((result) => result.status).sort(), ["synced", "unavailable"]);
+      assert.equal(creates, 1);
+      assert.equal(order.selectedShippingProvider, "shiprocket");
+      assert.ok(order.shippingProviderSelectedAt instanceof Date);
+    }
+  });
+});
+
+test("automatic sync cannot race a Delhivery selection into a second provider", async () => {
+  await withMockShiprocket(async () => {
+    const { order, sync, booking } = shiprocketSyncHarness();
+    order.shiprocketAutoSyncEligible = true;
+    order.selectedShippingProvider = undefined;
+    let creates = 0;
+    globalThis.fetch = async (url) => {
+      if (url.endsWith("/auth/login")) return Response.json({ token: "mock-token" });
+      assert.ok(url.endsWith("/orders/create/adhoc"));
+      creates++;
+      return Response.json({ order_id: 123, shipment_id: 456 });
+    };
+    const [automatic, delhivery] = await Promise.all([
+      sync.safelyRunAutomaticShiprocketSync(order._id),
+      booking.selectShippingProvider(order._id, "delhivery"),
+    ]);
+    if (delhivery) {
+      assert.equal(order.selectedShippingProvider, "delhivery");
+      assert.equal(automatic.status, "unavailable");
+      assert.equal(creates, 0);
+    } else {
+      assert.equal(order.selectedShippingProvider, "shiprocket");
+      assert.equal(automatic.status, "synced");
+      assert.equal(creates, 1);
+    }
+  });
+});
+
+test("November candidate identities are returned only to an authorized admin", async () => {
+  let authorized = false;
+  const candidates = [{
+    _id: "candidate", orderNumber: "TEST-NOVEMBER",
+    customer: { fullName: "Example Customer" }, createdAt: new Date("2026-11-15T00:00:00Z"),
+  }];
+  const route = loadModule("app/api/admin/shipping/route.ts", {
+    "next/server": { NextResponse: { json: (body, init = {}) => ({ body, status: init.status ?? 200 }) } },
+    "@/lib/require-admin": { requireAdmin: async () => authorized },
+    "@/lib/mongodb": { connectDatabase: async () => {} },
+    "@/lib/delhivery": { getDelhiveryConfigurationStatus: () => ({ configured: false, missing: [] }) },
+    "@/lib/shipping-booking": { listNovemberShiprocketCandidates: async () => candidates },
+    "@/lib/shiprocket-order-sync": {},
+    "@/models/Order": { __esModule: true, default: {
+      find: () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }),
+    } },
+  });
+  assert.equal((await route.GET()).status, 401);
+  authorized = true;
+  const response = await route.GET();
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.novemberShiprocketCandidates, [{
+    id: "candidate", orderNumber: "TEST-NOVEMBER",
+    customerName: "Example Customer", createdAt: candidates[0].createdAt,
+  }]);
+});
+
+function lookupPage(records, { total = records.length, page = 1, perPage = 100, pages = total ? Math.ceil(total / perPage) : 0, next } = {}) {
+  return {
+    data: records,
+    meta: { pagination: {
+      total, count: records.length, per_page: perPage, current_page: page, total_pages: pages,
+      links: next ? { next } : {},
+    } },
+  };
+}
+
+test("read-only lookup requires exact channel ID and complete pagination", async () => {
+  await withMockShiprocket(async () => {
+    for (const scenario of [
+      { pages: [lookupPage([])], expected: "not_found" },
+      { pages: [lookupPage([{ channel_order_id: "TEST-ORDER-extra" }])], expected: "not_found" },
+      { pages: [
+        lookupPage([{ channel_order_id: "TEST-ORDER-extra" }], {
+          total: 2, perPage: 1, pages: 2,
+          next: "https://apiv2.shiprocket.in/v1/external/orders?page=2",
+        }),
+        lookupPage([{ channel_order_id: "other" }], { total: 2, page: 2, perPage: 1, pages: 2 }),
+      ], expected: "not_found" },
+      { pages: [
+        lookupPage([{ channel_order_id: "other" }], {
+          total: 2, perPage: 1, pages: 2,
+          next: "https://apiv2.shiprocket.in/v1/external/orders?page=2",
+        }),
+        lookupPage([{ channel_order_id: "TEST-ORDER" }], { total: 2, page: 2, perPage: 1, pages: 2 }),
+      ], expected: "found" },
+      { pages: [
+        lookupPage([{ channel_order_id: "other" }], { total: 2, perPage: 1, pages: 2 }),
+        lookupPage([{ channel_order_id: "TEST-ORDER" }], { total: 2, page: 2, perPage: 1, pages: 2 }),
+      ], expected: "found" },
+      { pages: [
+        lookupPage([{ channel_order_id: "TEST-ORDER" }], {
+          total: 2, perPage: 1, pages: 2,
+          next: "https://apiv2.shiprocket.in/v1/external/orders?page=2",
+        }),
+        { data: [] },
+      ], expected: "verification_failed" },
+    ]) {
+      const service = loadModule("lib/shiprocket.ts", { "@/models/Order": { __esModule: true, default: {} } });
+      let requests = 0;
+      globalThis.fetch = async (url, options) => {
+        if (url.endsWith("/auth/login")) return Response.json({ token: "mock-token" });
+        const parsed = new URL(url);
+        assert.equal(parsed.pathname, "/v1/external/orders");
+        assert.equal(options.method, "GET");
+        assert.equal(parsed.searchParams.get("filter_by"), "channel_order_id");
+        assert.equal(parsed.searchParams.get("filter"), "TEST-ORDER");
+        assert.equal(parsed.searchParams.get("page"), String(++requests));
+        return Response.json(scenario.pages[requests - 1]);
+      };
+      assert.equal((await service.verifyShiprocketOrderByChannelId("TEST-ORDER")).status, scenario.expected);
+      assert.equal(requests, scenario.pages.length);
+    }
+  });
+});
+
+test("read-only lookup fails closed on API errors, timeouts and incomplete pagination", async () => {
+  await withMockShiprocket(async () => {
+    const originalSetTimeout = globalThis.setTimeout;
+    try {
+      for (const scenario of ["auth", "http", "timeout", "missing-meta", "missing-next", "invalid-next", "bad-count", "error-status"]) {
+        const service = loadModule("lib/shiprocket.ts", { "@/models/Order": { __esModule: true, default: {} } });
+        globalThis.fetch = async (url, options) => {
+          if (url.endsWith("/auth/login")) {
+            return scenario === "auth" ? Response.json({ message: "private" }, { status: 401 }) : Response.json({ token: "mock-token" });
+          }
+          assert.equal(new URL(url).pathname, "/v1/external/orders");
+          if (scenario === "http") return Response.json({ message: "private" }, { status: 503 });
+          if (scenario === "timeout") return new Promise((_resolve, reject) => {
+            options.signal.addEventListener("abort", () => reject(new Error("aborted")));
+          });
+          if (scenario === "missing-meta") return Response.json({ data: [] });
+          if (scenario === "missing-next") return Response.json(lookupPage([{ channel_order_id: "other" }], { total: 2, perPage: 1, pages: 2 }));
+          if (scenario === "invalid-next") return Response.json(lookupPage([{ channel_order_id: "other" }], {
+            total: 2, perPage: 1, pages: 2, next: "https://other.invalid/v1/external/orders?page=2",
+          }));
+          const result = lookupPage([]);
+          if (scenario === "error-status") return Response.json({ ...result, status: "failed" });
+          result.meta.pagination.count = 1;
+          return Response.json(result);
+        };
+        if (scenario === "timeout") globalThis.setTimeout = (callback) => originalSetTimeout(callback, 1);
+        const result = await service.verifyShiprocketOrderByChannelId("TEST-ORDER");
+        globalThis.setTimeout = originalSetTimeout;
+        assert.equal(result.status, "verification_failed");
+        assert.doesNotMatch(JSON.stringify(result), /private/);
+        if (scenario === "timeout") assert.equal(result.errorCode, "TIMEOUT");
+        if (scenario === "auth") assert.equal(result.errorCode, "AUTH_HTTP_401");
+        if (scenario === "http") assert.equal(result.errorCode, "PROVIDER_HTTP_503");
+      }
+    } finally {
+      globalThis.setTimeout = originalSetTimeout;
+    }
+  });
+});
+
+test("read-only lookup reports missing credentials without calling Shiprocket", async () => {
+  await withMockShiprocket(async () => {
+    const service = loadModule("lib/shiprocket.ts", { "@/models/Order": { __esModule: true, default: {} } });
+    let calls = 0;
+    globalThis.fetch = async () => { calls++; throw new Error("unexpected network request"); };
+    const email = process.env.SHIPROCKET_API_EMAIL;
+    delete process.env.SHIPROCKET_API_EMAIL;
+    assert.equal((await service.verifyShiprocketOrderByChannelId("TEST-ORDER")).errorCode, "MISSING_SHIPROCKET_API_EMAIL");
+    process.env.SHIPROCKET_API_EMAIL = email;
+    delete process.env.SHIPROCKET_API_PASSWORD;
+    assert.equal((await service.verifyShiprocketOrderByChannelId("TEST-ORDER")).errorCode, "MISSING_SHIPROCKET_API_PASSWORD");
+    assert.equal(calls, 0);
+  });
+});
+
+test("November verification checks authorization and only accepts current candidates", async () => {
+  let authorized = false;
+  const id = "507f1f77bcf86cd799439011";
+  let lookups = 0;
+  const route = loadModule("app/api/admin/shipping/route.ts", {
+    "next/server": { NextResponse: { json: (body, init = {}) => ({ body, status: init.status ?? 200 }) } },
+    "@/lib/require-admin": { requireAdmin: async () => authorized },
+    "@/lib/mongodb": { connectDatabase: async () => {} },
+    "@/lib/delhivery": {},
+    "@/lib/shipping-booking": { listNovemberShiprocketCandidates: async () => [{ _id: id, orderNumber: "TEST-ORDER" }] },
+    "@/lib/shiprocket-order-sync": {},
+    "@/lib/shiprocket": { verifyShiprocketOrderByChannelId: async (number) => {
+      assert.equal(number, "TEST-ORDER");
+      lookups++;
+      return { status: "not_found" };
+    } },
+    "@/models/Order": { __esModule: true, default: {} },
+  });
+  const request = (orderId, origin = "http://local") => new Request("http://local/api/admin/shipping", {
+    method: "POST", headers: { "content-type": "application/json", origin },
+    body: JSON.stringify({ action: "verify-november", orderId }),
+  });
+  assert.equal((await route.POST(request(id))).status, 401);
+  authorized = true;
+  assert.equal((await route.POST(request(id, "http://other"))).status, 403);
+  assert.equal((await route.POST(request("507f1f77bcf86cd799439012"))).status, 409);
+  assert.equal(lookups, 0);
+  assert.equal((await route.POST(request(id))).body.status, "not_found");
+  assert.equal(lookups, 1);
+});
+
+test("selecting Shiprocket triggers one automatic sync for a new eligible order", async () => {
+  await withMockShiprocket(async () => {
+    const { order, route } = shiprocketSyncHarness();
+    order.shiprocketAutoSyncEligible = true;
+    order.selectedShippingProvider = undefined;
+    let creates = 0;
+    globalThis.fetch = async (url) => {
+      if (url.endsWith("/auth/login")) return Response.json({ token: "mock-token" });
+      assert.ok(url.endsWith("/orders/create/adhoc"));
+      creates++;
+      return Response.json({ order_id: 123, shipment_id: 456 });
+    };
+    const request = () => new Request("http://local/api/admin/shipping", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://local" },
+      body: JSON.stringify({ action: "select", orderId: order._id, provider: "shiprocket" }),
+    });
+    assert.equal((await route.POST(request())).status, 200);
+    assert.equal(order.shiprocketSync.status, "synced");
+    assert.equal((await route.POST(request())).status, 200);
+    assert.equal(creates, 1);
+  });
+});
+
+test("an uncertain automatic sync cannot be retried", async () => {
+  await withMockShiprocket(async () => {
+    const { order, sync } = shiprocketSyncHarness();
+    order.shiprocketAutoSyncEligible = true;
+    let creates = 0;
+    globalThis.fetch = async (url) => {
+      if (url.endsWith("/auth/login")) return Response.json({ token: "mock-token" });
+      assert.ok(url.endsWith("/orders/create/adhoc"));
+      creates++;
+      throw new Error("network failed after dispatch");
+    };
+    assert.equal((await sync.safelyRunAutomaticShiprocketSync(order._id)).status, "unknown");
+    assert.equal(order.shiprocketSync.status, "unknown");
+    assert.equal((await sync.safelyRunAutomaticShiprocketSync(order._id)).status, "unavailable");
+    assert.equal(creates, 1);
+  });
+});
+
+test("Shiprocket sync rejects unauthorized and cross-origin requests without calling the provider", async () => {
+  await withMockShiprocket(async () => {
+    let calls = 0;
+    globalThis.fetch = async () => { calls++; throw new Error("unexpected network request"); };
+    const unauthorized = shiprocketSyncHarness("cod", false);
+    assert.equal((await unauthorized.route.POST(unauthorized.request())).status, 401);
+    const { order, route } = shiprocketSyncHarness();
+    const request = new Request("http://local/api/admin/shipping", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://other" },
+      body: JSON.stringify({ action: "sync-shiprocket", orderId: order._id }),
+    });
+    assert.equal((await route.POST(request)).status, 403);
+    assert.equal(calls, 0);
+    assert.equal(order.shiprocketSync, undefined);
+  });
+});
+
+test("Shiprocket timeout and provider rejection remain unknown and cannot retry", async () => {
+  await withMockShiprocket(async () => {
+    for (const scenario of ["timeout", "rejection"]) {
+      const { order, route, request } = shiprocketSyncHarness();
+      const originalSetTimeout = globalThis.setTimeout;
+      let creates = 0;
+      globalThis.fetch = async (url, options) => {
+        if (url.endsWith("/auth/login")) return Response.json({ token: "mock-token" });
+        assert.ok(url.endsWith("/orders/create/adhoc"));
+        creates++;
+        if (scenario === "rejection") return Response.json({ message: "private details" }, { status: 400 });
+        return new Promise((_resolve, reject) => {
+          options.signal.addEventListener("abort", () => reject(new Error("aborted")));
+        });
+      };
+      if (scenario === "timeout") globalThis.setTimeout = (callback) => originalSetTimeout(callback, 1);
+      try {
+        const result = await route.POST(request());
+        assert.equal(result.status, 409);
+        assert.equal(order.shiprocketSync.status, "unknown");
+        assert.equal(order.shiprocketSync.errorCode, scenario === "timeout" ? "TIMEOUT" : "PROVIDER_HTTP_400");
+        assert.doesNotMatch(JSON.stringify(result.body), /private details/);
+        assert.equal((await route.POST(request())).status, 409);
+        assert.equal(creates, 1);
+      } finally {
+        globalThis.setTimeout = originalSetTimeout;
+      }
+    }
+  });
+});
+
+test("a database failure after provider acceptance leaves the claim locked", async () => {
+  await withMockShiprocket(async () => {
+    const { order, model, route, request } = shiprocketSyncHarness();
+    let creates = 0;
+    globalThis.fetch = async (url) => {
+      if (url.endsWith("/auth/login")) return Response.json({ token: "mock-token" });
+      assert.ok(url.endsWith("/orders/create/adhoc"));
+      creates++;
+      return Response.json({ order_id: 123, shipment_id: 456 });
+    };
+    model.updateOne = async () => { throw new Error("database unavailable"); };
+    assert.equal((await route.POST(request())).status, 500);
+    assert.equal(order.shiprocketSync.status, "processing");
+    assert.equal((await route.POST(request())).status, 409);
+    assert.equal(creates, 1);
+  });
+});
+
+test("unexpected provider AWB and rejected success-shaped responses are not reported as success", async () => {
+  await withMockShiprocket(async () => {
+    for (const payload of [
+      { order_id: 123, shipment_id: 456, awb_code: "unexpected-awb" },
+      { order_id: 123, shipment_id: 456, success: false },
+      { order_id: 123 },
+    ]) {
+      const { order, route, request } = shiprocketSyncHarness();
+      globalThis.fetch = async (url) => url.endsWith("/auth/login")
+        ? Response.json({ token: "mock-token" }) : Response.json(payload);
+      const result = await route.POST(request());
+      assert.equal(result.status, 409);
+      assert.equal(order.shiprocketSync.status, "unknown");
+      if (payload.awb_code) {
+        assert.equal(order.awbCode, "unexpected-awb");
+        assert.equal(order.shiprocketSync.errorCode, "UNEXPECTED_AWB");
+      }
+      assert.equal((await route.POST(request())).status, 409);
+    }
+  });
+});
+
 function checkoutHarness() {
   const orders = new Map();
   let inventoryDeductions = 0;
   let notifications = 0;
   let indexOptions;
+  let automaticSyncs = 0;
   const Order = {
     collection: {
       async createIndex(_keys, options) {
@@ -186,6 +716,7 @@ function checkoutHarness() {
     "@/lib/inventory": inventory,
     "@/lib/auth/account": { getAuthenticatedUserOrNull: async () => null },
     "@/lib/order-notifications": { safelyNotifyConfirmedOrder: async () => { notifications++; return {}; } },
+    "@/lib/shiprocket-order-sync": { safelyRunAutomaticShiprocketSync: async () => { automaticSyncs++; return { status: "unavailable", message: "Not selected." }; } },
     "@/data/products": { products: [{ id: "p1", name: "Product", slug: "product", image: "", inStock: true, stock: 5, colors: ["Blue"], sizes: ["M"], price: 100, productType: "other" }] },
     "@/lib/shipping": { calculateOrderCharges: (subtotal) => ({ discountedSubtotal: subtotal, shippingCharge: 99, codCharge: 0, total: subtotal + 99 }) },
     "@/lib/coupon": { calculateCouponDiscount: () => ({ couponCode: "", discount: 0 }) },
@@ -205,7 +736,7 @@ function checkoutHarness() {
     headers: { "content-type": "application/json", "x-checkout-idempotency-key": key },
     body: JSON.stringify(payload),
   });
-  return { route, body, request, orders, count: () => inventoryDeductions, notifications: () => notifications, indexOptions: () => indexOptions };
+  return { route, body, request, orders, count: () => inventoryDeductions, notifications: () => notifications, syncs: () => automaticSyncs, indexOptions: () => indexOptions };
 }
 
 test("concurrent duplicate COD checkouts create and reserve only once", async () => {
@@ -220,6 +751,8 @@ test("concurrent duplicate COD checkouts create and reserve only once", async ()
   assert.equal(h.orders.size, 1);
   assert.equal(h.count(), 1);
   assert.equal(h.notifications(), 1);
+  assert.equal(h.syncs(), 1);
+  assert.equal([...h.orders.values()][0].shiprocketAutoSyncEligible, true);
   assert.equal(h.indexOptions().unique, true);
   assert.deepEqual(h.indexOptions().partialFilterExpression, { checkoutIdempotencyKey: { $type: "string" } });
   const conflict = await h.route.POST(h.request(key, { ...h.body, paymentMethod: "prepaid" }));
@@ -238,6 +771,7 @@ test("prepaid checkout retries reuse the order and do not notify before payment"
   assert.equal(replay.body.order.paymentStatus, "pending");
   assert.equal(h.count(), 1);
   assert.equal(h.notifications(), 0);
+  assert.equal(h.syncs(), 0);
   assert.equal((await h.route.POST(h.request("invalid", body))).status, 400);
   const stored = [...h.orders.values()][0];
   stored.paymentStatus = "paid";
@@ -278,10 +812,12 @@ test("shipping API requires admin and cannot book a shipment", async () => {
     "@/lib/mongodb": { connectDatabase: async () => {} },
     "@/lib/delhivery": { getDelhiveryConfigurationStatus: () => ({ configured: false, missing: [] }) },
     "@/lib/shipping-booking": { selectShippingProvider: async () => { selections++; return {}; } },
+    "@/lib/shiprocket-order-sync": { safelyRunAutomaticShiprocketSync: async () => ({ status: "disabled", message: "Disabled." }) },
     "@/models/Order": { __esModule: true, default: {} },
   });
   const request = (body) => new Request("http://local/api/admin/shipping", {
     method: "POST",
+    headers: { "content-type": "application/json", origin: "http://local" },
     body: JSON.stringify(body),
   });
   const body = { action: "select", orderId: "507f1f77bcf86cd799439011", provider: "shiprocket" };
@@ -299,6 +835,7 @@ test("prepaid verification remains idempotent and does not book shipping", async
   process.env.RAZORPAY_KEY_SECRET = "test-only-secret";
   let confirmations = 0;
   let deductions = 0;
+  let automaticSyncs = 0;
   const order = {
     _id: "507f1f77bcf86cd799439011",
     orderNumber: "KRN-TEST",
@@ -323,6 +860,7 @@ test("prepaid verification remains idempotent and does not book shipping", async
         deductInventoryForOrder: async () => { deductions++; },
       },
       "@/lib/order-notifications": { safelyNotifyConfirmedOrder: async () => ({}) },
+      "@/lib/shiprocket-order-sync": { safelyRunAutomaticShiprocketSync: async () => { automaticSyncs++; return { status: "unavailable", message: "Not selected." }; } },
       "@/lib/rewards": { awardOrderRewardIfEligible: async () => ({}) },
       "@/models/Order": { __esModule: true, default: { findById: async () => order } },
     });
@@ -340,6 +878,7 @@ test("prepaid verification remains idempotent and does not book shipping", async
     assert.equal((await route.POST(request())).status, 200);
     assert.equal(confirmations, 1);
     assert.equal(deductions, 0);
+    assert.equal(automaticSyncs, 2);
     assert.equal(order.paymentStatus, "paid");
   } finally {
     if (previousSecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;

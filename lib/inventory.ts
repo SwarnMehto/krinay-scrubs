@@ -552,6 +552,8 @@ export async function cancelOrderAndRestoreInventory(
         order.delhiveryAwb ||
         order.awbCode ||
         order.shiprocketShipmentId ||
+        (order.shiprocketSync?.status &&
+          ["processing", "synced", "unknown"].includes(order.shiprocketSync.status)) ||
         (order.shippingBooking?.status &&
           order.shippingBooking.status !== "not_started") ||
         (order.shippingAwbOperation?.status &&

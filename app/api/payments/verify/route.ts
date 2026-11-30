@@ -8,6 +8,7 @@ import {
   deductInventoryForOrder,
 } from "@/lib/inventory";
 import { safelyNotifyConfirmedOrder } from "@/lib/order-notifications";
+import { safelyRunAutomaticShiprocketSync } from "@/lib/shiprocket-order-sync";
 import { awardOrderRewardIfEligible } from "@/lib/rewards";
 import Order from "@/models/Order";
 
@@ -144,14 +145,9 @@ async function processAlreadyPaidOrder(
    * If stock could not be reserved, do NOT send the
    * order to Shiprocket automatically.
    */
-  let shiprocketSynced =
-    false;
-
-  let shiprocketError =
-    "";
-
-  shiprocketError =
-    "Automatic shipping is disabled. Use the manual Ready to Pickup action.";
+  const sync = inventoryHold ? null : await safelyRunAutomaticShiprocketSync(order._id.toString());
+  const shiprocketSynced = sync?.status === "synced";
+  const shiprocketError = sync ? (shiprocketSynced ? "" : sync.message) : "Inventory hold prevents shipping sync.";
 
   /*
    * Reward is safe to retry because reward helper
@@ -356,7 +352,7 @@ export async function POST(
             inventoryHold
               ? "Payment has already been verified. Your order is being reviewed for stock confirmation."
               : shiprocketSynced
-                ? "Payment has already been verified and the shipment is synced."
+                ? "Payment has already been verified and the order is synced with Shiprocket."
                 : "Payment has already been verified. Shipment sync is pending.",
 
           order: {
@@ -684,9 +680,9 @@ export async function POST(
      * SHIPROCKET
      * =====================================================
      */
-    const shiprocketSynced = false;
-    const shiprocketError =
-      "Automatic shipping is disabled. Use the manual Ready to Pickup action.";
+    const sync = await safelyRunAutomaticShiprocketSync(order._id.toString());
+    const shiprocketSynced = sync.status === "synced";
+    const shiprocketError = shiprocketSynced ? "" : sync.message;
 
     if (!shiprocketSynced) {
       console.error(

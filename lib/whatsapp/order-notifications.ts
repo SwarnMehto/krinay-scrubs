@@ -7,6 +7,11 @@ import {
   sendNewOrderWhatsApp,
   type Msg91Result,
 } from "@/lib/whatsapp/msg91";
+import {
+  sendAdminV2,
+  sendCustomerV2,
+  type Msg91V2Result,
+} from "@/lib/whatsapp/msg91-v2";
 
 type Channel = "admin" | "customer";
 type OrderInstance = InstanceType<typeof Order>;
@@ -43,6 +48,8 @@ export async function notifyOrderWhatsApp(
         [`${path}.providerCode`]: "",
         [`${path}.message`]: "",
         [`${path}.requestId`]: "",
+        [`${path}.httpStatus`]: null,
+        [`${path}.responseBody`]: "",
       },
       $push: {
         [`${path}.attempts`]: {
@@ -60,7 +67,7 @@ export async function notifyOrderWhatsApp(
     return { sent: false, skipped: "not_eligible_or_already_attempted" };
   }
 
-  let result: Msg91Result;
+  let result: Msg91Result | Msg91V2Result;
   try {
     const product = claim.items
       .map((item) => `${item.name} x${item.quantity}`)
@@ -81,14 +88,32 @@ export async function notifyOrderWhatsApp(
       amount: claim.pricing.total,
       paymentStatus: claim.paymentStatus,
     };
-    result = channel === "admin"
-      ? await sendNewOrderWhatsApp({
-          ...payload,
-          size: claim.items.map((item) => `${item.name}: ${item.size}`).join(" | "),
-          color: claim.items.map((item) => `${item.name}: ${item.color}`).join(" | "),
-          embroidery: claim.items.some((item) => Boolean(item.embroidery?.enabled)),
-        })
-      : await sendCustomerOrderConfirmedWhatsApp(payload);
+    if (process.env.MSG91_WHATSAPP_V2_ENABLED === "true") {
+      result = channel === "admin"
+        ? await sendAdminV2({
+            ...payload,
+            color: claim.items.map((item) => `${item.name}: ${item.color}`).join(" | "),
+            embroidery: claim.items.map((item) => {
+              const details = item.embroidery;
+              if (!details?.enabled) return `${item.name}: None`;
+              return `${item.name}: ${[
+                details.mode, details.placement, details.line1, details.line2, details.font,
+                details.textColor, details.addBottomName ? "Bottom name" : "",
+                details.selectedIconLabel, details.fileName, details.instructions,
+              ].filter(Boolean).join(", ")}`;
+            }).join(" | "),
+          })
+        : await sendCustomerV2(payload);
+    } else {
+      result = channel === "admin"
+        ? await sendNewOrderWhatsApp({
+            ...payload,
+            size: claim.items.map((item) => `${item.name}: ${item.size}`).join(" | "),
+            color: claim.items.map((item) => `${item.name}: ${item.color}`).join(" | "),
+            embroidery: claim.items.some((item) => Boolean(item.embroidery?.enabled)),
+          })
+        : await sendCustomerOrderConfirmedWhatsApp(payload);
+    }
   } catch {
     result = {
       sent: false,
@@ -103,7 +128,9 @@ export async function notifyOrderWhatsApp(
   const code = result.sent ? "" : result.code;
   const providerCode = result.sent ? "" : result.providerCode ?? "";
   const message = result.sent ? "" : result.error;
-  const requestId = result.sent ? result.requestId : "";
+  const requestId = "requestId" in result ? result.requestId ?? "" : "";
+  const httpStatus = "httpStatus" in result ? result.httpStatus ?? null : null;
+  const responseBody = "responseBody" in result ? result.responseBody ?? "" : "";
   const update = await Order.updateOne(
     { _id: claim._id, [`${path}.token`]: token, [`${path}.status`]: "sending" },
     {
@@ -114,12 +141,16 @@ export async function notifyOrderWhatsApp(
         [`${path}.providerCode`]: providerCode,
         [`${path}.message`]: message,
         [`${path}.requestId`]: requestId,
+        [`${path}.httpStatus`]: httpStatus,
+        [`${path}.responseBody`]: responseBody,
         [`${path}.attempts.$[attempt].status`]: status,
         [`${path}.attempts.$[attempt].completedAt`]: completedAt,
         [`${path}.attempts.$[attempt].code`]: code,
         [`${path}.attempts.$[attempt].providerCode`]: providerCode,
         [`${path}.attempts.$[attempt].message`]: message,
         [`${path}.attempts.$[attempt].requestId`]: requestId,
+        [`${path}.attempts.$[attempt].httpStatus`]: httpStatus,
+        [`${path}.attempts.$[attempt].responseBody`]: responseBody,
         ...(result.sent ? { [notifiedAt]: completedAt } : {}),
       },
     },
@@ -137,5 +168,8 @@ export async function notifyOrderWhatsApp(
   return result.sent
     ? { sent: true, id: result.requestId }
     : { sent: false, error: result.error, code: result.code, outcome: result.outcome,
-        ...(result.providerCode ? { providerCode: result.providerCode } : {}) };
+        ...(result.providerCode ? { providerCode: result.providerCode } : {}),
+        ...(requestId ? { requestId } : {}),
+        ...(httpStatus ? { httpStatus } : {}),
+        ...(responseBody ? { responseBody } : {}) };
 }

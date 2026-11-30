@@ -22,6 +22,7 @@ function loadModule(relativePath, mocks = {}) {
 }
 
 const msg91 = loadModule("../lib/whatsapp/msg91.ts", { "server-only": {} });
+const msg91V2 = loadModule("../lib/whatsapp/msg91-v2.ts", { "server-only": {} });
 const customer = {
   orderId: "local-order",
   customerName: "Test Customer",
@@ -38,7 +39,176 @@ function configure() {
   process.env.MSG91_WHATSAPP_NUMBER = "919599443877";
   process.env.KRINAY_ADMIN_WHATSAPP = "919876543211";
   delete process.env.MSG91_NEW_ORDER_NAMESPACE;
+  delete process.env.MSG91_WHATSAPP_V2_ENABLED;
 }
+
+function configureV2() {
+  process.env.MSG91_AUTHKEY = "test-authkey";
+  process.env.MSG91_WHATSAPP_NUMBER = "919599443877";
+  process.env.MSG91_ADMIN_WHATSAPP = "919876543211";
+  process.env.MSG91_WHATSAPP_LANGUAGE = "en";
+}
+
+test("new MSG91 integration sends documented templates with the exact variables", async () => {
+  configureV2();
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options, body: JSON.parse(options.body) });
+    return Response.json({ status: "success", hasError: false, errors: null, request_id: "request-123" });
+  };
+  try {
+    const newAdmin = { ...customer, color: "Blue", embroidery: "Left chest, Name" };
+    assert.equal((await msg91V2.sendCustomerV2(customer)).sent, true);
+    assert.equal((await msg91V2.sendAdminV2(newAdmin)).sent, true);
+    for (const call of calls) {
+      assert.equal(call.url, "https://control.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/");
+      assert.equal(call.options.method, "POST");
+      assert.equal(call.options.headers.accept, "application/json");
+      assert.equal(call.options.headers["content-type"], "application/json");
+      assert.equal(call.options.headers.authkey, "test-authkey");
+      assert.equal(call.body.integrated_number, "919599443877");
+      assert.equal(call.body.content_type, "template");
+      assert.equal(call.body.payload.type, "template");
+      assert.equal(call.body.payload.messaging_product, "whatsapp");
+      assert.equal(call.body.payload.template.namespace, undefined);
+      assert.deepEqual(call.body.payload.template.language, { code: "en", policy: "deterministic" });
+      for (const component of Object.values(call.body.payload.template.to_and_components[0].components)) {
+        assert.equal(component.type, "text");
+      }
+    }
+    const customerTemplate = calls[0].body.payload.template;
+    const adminTemplate = calls[1].body.payload.template;
+    assert.equal(customerTemplate.name, "krinay_order_confirmed");
+    assert.deepEqual(customerTemplate.to_and_components[0].to, ["919876543210"]);
+    assert.deepEqual(Object.values(customerTemplate.to_and_components[0].components).map((part) => part.value),
+      ["Test Customer", "local-order", "Scrub", "M", "1599", "paid"]);
+    assert.equal(adminTemplate.name, "krinay_new_order");
+    assert.deepEqual(adminTemplate.to_and_components[0].to, ["919876543211"]);
+    assert.deepEqual(Object.values(adminTemplate.to_and_components[0].components).map((part) => part.value),
+      ["local-order", "Test Customer", "+91 98765 43210", "Scrub", "M", "Blue", "Left chest, Name", "1599", "paid"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("new integration validates configuration, recipient and template before network calls", async () => {
+  configureV2();
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("unexpected request"); };
+  try {
+    delete process.env.MSG91_AUTHKEY;
+    assert.equal((await msg91V2.sendCustomerV2(customer)).code, "CONFIG_AUTH");
+    configureV2();
+    delete process.env.MSG91_ADMIN_WHATSAPP;
+    assert.equal((await msg91V2.sendAdminV2({ ...admin, embroidery: "None" })).code, "INVALID_RECIPIENT");
+    assert.equal((await msg91V2.sendCustomerV2({ ...customer, phone: "123" })).code, "INVALID_RECIPIENT");
+    assert.equal((await msg91V2.sendMsg91V2(customer.phone, "invalid", [])).code, "INVALID_TEMPLATE");
+    process.env.MSG91_WHATSAPP_LANGUAGE = "invalid language";
+    assert.equal((await msg91V2.sendCustomerV2(customer)).code, "CONFIG_LANGUAGE");
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("new integration records sanitized rejection and treats ambiguous outcomes as unknown", async () => {
+  configureV2();
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => Response.json({
+      status: "error", hasError: true, request_id: "failure-id", errors: {
+        code: 123, message: "Invalid template for +91 98765 43210 using test-authkey",
+      },
+    }, { status: 400 });
+    const result = await msg91V2.sendCustomerV2(customer);
+    assert.equal(result.code, "HTTP_400");
+    assert.equal(result.httpStatus, 400);
+    assert.equal(result.providerCode, "123");
+    assert.equal(result.requestId, "failure-id");
+    assert.match(result.responseBody, /Invalid template/);
+    assert.doesNotMatch(result.responseBody, /98765|test-authkey/);
+    globalThis.fetch = async () => Response.json({ status: "success", hasError: true, errors: "bad template" });
+    assert.equal((await msg91V2.sendCustomerV2(customer)).code, "PROVIDER_REJECTED");
+    globalThis.fetch = async () => Response.json({ status: "success", hasError: false });
+    assert.equal((await msg91V2.sendCustomerV2(customer)).outcome, "unknown");
+    globalThis.fetch = async () => Response.json({}, { status: 500 });
+    assert.equal((await msg91V2.sendCustomerV2(customer)).outcome, "unknown");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("manual test requires admin, same origin and only uses the authorized test number", async () => {
+  configureV2();
+  process.env.MSG91_WHATSAPP_V2_ENABLED = "true";
+  let authorized = false;
+  const sent = [];
+  const route = loadModule("../app/api/admin/whatsapp-test/route.ts", {
+    "@/lib/require-admin": { requireAdmin: async () => authorized ? {} : null },
+    "@/lib/whatsapp/msg91-v2": { sendMsg91V2: async (...args) => {
+      sent.push(args);
+      return { sent: true, requestId: "test-id", httpStatus: 200 };
+    } },
+  });
+  const request = (channel, origin = "http://localhost") => new Request("http://localhost/api/admin/whatsapp-test", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin },
+    body: JSON.stringify({ channel, recipient: "919999999999" }),
+  });
+  assert.equal((await route.POST(request("customer"))).status, 401);
+  authorized = true;
+  assert.equal((await route.POST(request("customer", "https://evil.example"))).status, 403);
+  assert.equal((await route.POST(request("other"))).status, 400);
+  assert.equal((await route.POST(request("customer"))).status, 200);
+  assert.equal((await route.POST(request("admin"))).status, 200);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0][0], "919876543211");
+  assert.equal(sent[1][0], "919876543211");
+  assert.equal(sent[0][1], "krinay_order_confirmed");
+  assert.equal(sent[1][1], "krinay_new_order");
+  delete process.env.MSG91_WHATSAPP_V2_ENABLED;
+});
+
+test("manual test refuses disabled V2 without making any network request", async () => {
+  configureV2();
+  const previousFlag = process.env.MSG91_WHATSAPP_V2_ENABLED;
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  globalThis.fetch = async () => {
+    fetchCalls++;
+    return Response.json({ status: "success", hasError: false, errors: null, request_id: "mock-id" });
+  };
+  const route = loadModule("../app/api/admin/whatsapp-test/route.ts", {
+    "@/lib/require-admin": { requireAdmin: async () => ({}) },
+    "@/lib/whatsapp/msg91-v2": msg91V2,
+  });
+  const request = (channel) => new Request("http://localhost/api/admin/whatsapp-test", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "http://localhost" },
+    body: JSON.stringify({ channel }),
+  });
+  try {
+    for (const flag of [undefined, "false", "TRUE"]) {
+      if (flag === undefined) delete process.env.MSG91_WHATSAPP_V2_ENABLED;
+      else process.env.MSG91_WHATSAPP_V2_ENABLED = flag;
+      for (const channel of ["customer", "admin"]) {
+        const response = await route.POST(request(channel));
+        assert.equal(response.status, 503);
+        assert.equal((await response.json()).success, false);
+      }
+    }
+    assert.equal(fetchCalls, 0);
+    process.env.MSG91_WHATSAPP_V2_ENABLED = "true";
+    assert.equal((await route.POST(request("customer"))).status, 200);
+    assert.equal(fetchCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousFlag === undefined) delete process.env.MSG91_WHATSAPP_V2_ENABLED;
+    else process.env.MSG91_WHATSAPP_V2_ENABLED = previousFlag;
+  }
+});
 
 test("MSG91 requests use separate recipients, templates and documented acceptance", async () => {
   configure();
@@ -290,6 +460,7 @@ function createHarness() {
     "server-only": {},
     "@/models/Order": { __esModule: true, default: MockOrder },
     "@/lib/whatsapp/msg91": msg91,
+    "@/lib/whatsapp/msg91-v2": loadModule("../lib/whatsapp/msg91-v2.ts", { "server-only": {} }),
   });
   return { stored, notify: service.notifyOrderWhatsApp };
 }
@@ -416,5 +587,49 @@ test("a customer template rejection does not prevent the admin attempt", async (
     assert.ok(stored.adminOrderNotifiedAt instanceof Date);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("opt-in integration independently persists diagnostics and prevents duplicate retries", async () => {
+  configure();
+  configureV2();
+  process.env.MSG91_WHATSAPP_V2_ENABLED = "true";
+  const originalFetch = globalThis.fetch;
+  const { stored, notify } = createHarness();
+  stored.items[0].topSize = "L";
+  stored.items[0].bottomSize = "M";
+  stored.items[0].embroidery = {
+    enabled: true, placement: "left-chest", line1: "Doctor Test", font: "block", textColor: "white",
+  };
+  let calls = 0;
+  globalThis.fetch = async (url, options) => {
+    calls++;
+    assert.match(url, /^https:\/\/control\.msg91\.com/);
+    const template = JSON.parse(options.body).payload.template;
+    if (template.name === "krinay_new_order") {
+      assert.match(template.to_and_components[0].components.body_7.value, /left-chest, Doctor Test/);
+      assert.equal(template.to_and_components[0].components.body_5.value, "Top L / Bottom M");
+      return Response.json({ status: "error", hasError: true, request_id: "failed-id",
+        errors: { code: 123, message: "Invalid template" } });
+    }
+    return Response.json({ status: "success", hasError: false, request_id: "accepted-id" });
+  };
+  try {
+    const [adminResult, customerResult] = await Promise.all([notify(stored, "admin"), notify(stored, "customer")]);
+    assert.equal(adminResult.code, "PROVIDER_REJECTED");
+    assert.equal(customerResult.sent, true);
+    assert.equal(stored.whatsappNotifications.admin.requestId, "failed-id");
+    assert.equal(stored.whatsappNotifications.admin.attempts[0].httpStatus, 200);
+    assert.match(stored.whatsappNotifications.admin.attempts[0].responseBody, /Invalid template/);
+    assert.equal(stored.whatsappNotifications.customer.status, "accepted");
+    assert.equal((await notify(stored, "customer", true)).sent, false);
+    assert.equal(calls, 2);
+    globalThis.fetch = async () => { calls++; throw new Error("ambiguous"); };
+    assert.equal((await notify(stored, "admin", true)).outcome, "unknown");
+    assert.equal((await notify(stored, "admin", true)).sent, false);
+    assert.equal(calls, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+    delete process.env.MSG91_WHATSAPP_V2_ENABLED;
   }
 });

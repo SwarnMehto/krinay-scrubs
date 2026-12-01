@@ -14,7 +14,7 @@ export class ShiprocketRequestError extends Error {
   }
 }
 
-class ShiprocketAuthenticationError extends Error {
+export class ShiprocketAuthenticationError extends Error {
   constructor(message: string, public readonly status: number) {
     super(message);
   }

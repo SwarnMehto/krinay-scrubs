@@ -499,7 +499,7 @@ const shiprocketSyncSchema = new Schema(
   {
     status: {
       type: String,
-      enum: ["processing", "synced", "unknown"],
+      enum: ["processing", "synced", "failed", "unknown"],
     },
     attemptToken: { type: String },
     startedAt: { type: Date },

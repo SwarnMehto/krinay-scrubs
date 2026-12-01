@@ -70,6 +70,10 @@ any action. There is no automatic reset or retry control, because a timeout or
 failed database write does not prove that the remote order was not created.
 An unexpected AWB is retained for tracking and flagged for reconciliation.
 Dashboard actions and provider automation remain outside these safeguards.
+Authentication failures before order creation are recorded as `failed` and can
+be retried after correcting the credentials; errors after dispatch remain
+`unknown` and require reconciliation. A repeated COD checkout can re-trigger a
+missed eligible sync, guarded by the same atomic claim.
 There is no background queue: if the process stops before claiming an order,
 an admin can select Shiprocket or use the individual action after checking its
 status. Enabling the flag does not scan or automatically sync older orders.

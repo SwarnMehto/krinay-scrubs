@@ -74,7 +74,7 @@ function createOrderNumber() {
 
 }
 
-function checkoutReplayResponse(
+async function checkoutReplayResponse(
   order: NonNullable<Awaited<ReturnType<typeof findCheckoutOrder>>>,
   requestHash: string,
 ) {
@@ -95,6 +95,15 @@ function checkoutReplayResponse(
       { success: false, message: "This checkout can no longer be resumed. Please contact support before placing another order." },
       { status: 409 },
     );
+  }
+  if (
+    order.shiprocketAutoSyncEligible &&
+    order.paymentMethod === "cod" &&
+    order.paymentStatus === "cod_pending" &&
+    order.orderStatus === "confirmed" &&
+    order.inventoryDeducted
+  ) {
+    await safelyRunAutomaticShiprocketSync(order._id.toString());
   }
   return NextResponse.json({
     success: true,
@@ -1478,7 +1487,7 @@ export async function POST(
     await ensureCheckoutIdempotencyIndex();
     const existingOrder = await findCheckoutOrder(identity.key);
     if (existingOrder) {
-      return checkoutReplayResponse(existingOrder, identity.requestHash);
+      return await checkoutReplayResponse(existingOrder, identity.requestHash);
     }
 
     const customerError =
@@ -1904,7 +1913,7 @@ export async function POST(
         error.code === 11000
       ) {
         const winner = await findCheckoutOrder(identity.key);
-        if (winner) return checkoutReplayResponse(winner, identity.requestHash);
+        if (winner) return await checkoutReplayResponse(winner, identity.requestHash);
       }
       throw error;
     }

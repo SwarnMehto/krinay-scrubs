@@ -1,7 +1,12 @@
 import "server-only";
 
 import { claimShiprocketSync, finishShiprocketSync } from "@/lib/shipping-booking";
-import { ShiprocketRequestError, syncOrderToShiprocket } from "@/lib/shiprocket";
+import {
+  getShiprocketToken,
+  ShiprocketAuthenticationError,
+  ShiprocketRequestError,
+  syncOrderToShiprocket,
+} from "@/lib/shiprocket";
 
 export async function runShiprocketOrderSync(orderId: string, automatic = false) {
   if (process.env.SHIPROCKET_ADMIN_SYNC_ENABLED !== "true") {
@@ -19,20 +24,34 @@ export async function runShiprocketOrderSync(orderId: string, automatic = false)
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   let errorCode = "";
+  let authenticated = false;
+  let authenticationRejected = false;
   let result: Awaited<ReturnType<typeof syncOrderToShiprocket>> | undefined;
   try {
+    await getShiprocketToken(false, controller.signal);
+    if (controller.signal.aborted) throw new Error("Authentication timed out.");
+    authenticated = true;
     result = await syncOrderToShiprocket(claim.order, controller.signal);
     if (result.awbCode) errorCode = "UNEXPECTED_AWB";
   } catch (error) {
-    errorCode = controller.signal.aborted
-      ? "TIMEOUT"
-      : error instanceof ShiprocketRequestError
-        ? `PROVIDER_HTTP_${error.status}`
-        : "OUTCOME_UNKNOWN";
+    authenticationRejected = !authenticated && !controller.signal.aborted &&
+      error instanceof ShiprocketAuthenticationError &&
+      error.status >= 400 && error.status < 600;
+    errorCode = !authenticated
+      ? controller.signal.aborted
+        ? "AUTH_TIMEOUT"
+        : error instanceof ShiprocketAuthenticationError
+          ? `AUTH_HTTP_${error.status}`
+          : "AUTH_FAILED"
+      : controller.signal.aborted
+        ? "TIMEOUT"
+        : error instanceof ShiprocketRequestError
+          ? `PROVIDER_HTTP_${error.status}`
+          : "OUTCOME_UNKNOWN";
   } finally {
     clearTimeout(timeout);
   }
-  const status = errorCode ? "unknown" : "synced";
+  const status = errorCode ? (authenticationRejected ? "failed" : "unknown") : "synced";
   const completed = await finishShiprocketSync(orderId, claim.token, status, errorCode, result);
   if (completed.matchedCount !== 1) {
     throw new Error("Unable to persist Shiprocket sync outcome.");
@@ -41,9 +60,11 @@ export async function runShiprocketOrderSync(orderId: string, automatic = false)
     return {
       status,
       errorCode,
-      message: errorCode === "UNEXPECTED_AWB"
-        ? "Shiprocket returned an unexpected AWB. Stop and reconcile the provider account."
-        : "Shiprocket sync could not be confirmed. Reconcile with Shiprocket before any retry.",
+      message: status === "failed"
+        ? "Shiprocket authentication failed before order creation. Check the credentials and retry."
+        : errorCode === "UNEXPECTED_AWB"
+          ? "Shiprocket returned an unexpected AWB. Stop and reconcile the provider account."
+          : "Shiprocket sync could not be confirmed. Reconcile with Shiprocket before any retry.",
     } as const;
   }
   return { status, message: "Shiprocket order synced; no AWB or pickup was requested by Krinay." } as const;

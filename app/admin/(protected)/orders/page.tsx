@@ -42,7 +42,7 @@ type ShippingOrder = {
   shiprocketAutoSyncEligible: boolean;
   createdAt: string;
   shiprocketSync: {
-    status: "not_started" | "processing" | "synced" | "unknown";
+    status: "not_started" | "processing" | "synced" | "failed" | "unknown";
     errorCode: string;
   };
   awbCode: string;
@@ -322,13 +322,16 @@ export default function AdminOrdersShippingPage() {
                             {order.shiprocketSync.status === "unknown" && (
                               <p>Reconcile with Shiprocket before any retry.</p>
                             )}
+                            {order.shiprocketSync.status === "failed" && (
+                              <p>Authentication failed before order creation. Check credentials before retrying.</p>
+                            )}
                             {order.shiprocketSync.status === "processing" && (
                               <p>Sync in progress. If it remains here, reconcile with Shiprocket before retrying.</p>
                             )}
                             <button
                               type="button"
                               disabled={!shiprocketSyncEnabled || novemberBackfillBlocked || processingId === order.id ||
-                                order.shiprocketSync.status !== "not_started" || legacyActivity ||
+                                !["not_started", "failed"].includes(order.shiprocketSync.status) || legacyActivity ||
                                 order.bookingStatus !== "not_started" || !order.inventoryDeducted ||
                                 !["confirmed", "processing"].includes(order.orderStatus) ||
                                 !((order.paymentMethod === "cod" && order.paymentStatus === "cod_pending") ||

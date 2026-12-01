@@ -28,6 +28,10 @@ const noLegacyShipment: QueryFilter<OrderDocument> = {
   "shippingProviders.delhivery.pickupRequestId": { $in: ["", null] },
   "shippingAwbOperation.status": { $in: ["not_started", null] },
   "shippingPickupOperation.status": { $in: ["not_started", null] },
+};
+
+const noUnclaimedShipment: QueryFilter<OrderDocument> = {
+  ...noLegacyShipment,
   "shiprocketSync.status": { $in: [null] },
 };
 
@@ -45,7 +49,7 @@ export const november2026End = new Date("2026-11-30T18:30:00Z");
 
 export async function listNovemberShiprocketCandidates() {
   return Order.find({
-    ...noLegacyShipment,
+    ...noUnclaimedShipment,
     ...eligibleOrder,
     orderStatus: "confirmed",
     createdAt: { $gte: november2026Start, $lt: november2026End },
@@ -59,7 +63,7 @@ export async function selectShippingProvider(orderId: string, provider: Shipping
   return Order.findOneAndUpdate(
     {
       _id: orderId,
-      ...noLegacyShipment,
+      ...noUnclaimedShipment,
       ...eligibleOrder,
       selectedShippingProvider: null,
       "shippingBooking.status": { $in: ["not_started", null] },
@@ -74,7 +78,7 @@ export async function claimShippingBooking(orderId: string, provider: ShippingPr
   const order = await Order.findOneAndUpdate(
     {
       _id: orderId,
-      ...noLegacyShipment,
+      ...noUnclaimedShipment,
       ...eligibleOrder,
       selectedShippingProvider: provider,
       "shippingBooking.status": { $in: ["not_started", null] },
@@ -122,15 +126,25 @@ export async function claimShiprocketSync(orderId: string, automatic = false) {
       ...(automatic ? {
         orderStatus: "confirmed",
         shiprocketAutoSyncEligible: true,
-      } : {
-        $and: [{
+      } : {}),
+      $and: [
+        {
+          $or: [
+            { "shiprocketSync.status": null },
+            {
+              "shiprocketSync.status": "failed",
+              "shiprocketSync.errorCode": /^AUTH_HTTP_[45]\d{2}$/,
+            },
+          ],
+        },
+        ...(!automatic ? [{
           $or: [
             { shiprocketAutoSyncEligible: true },
             { createdAt: { $lt: november2026Start } },
             { createdAt: { $gte: november2026End } },
           ],
-        }],
-      }),
+        }] : []),
+      ],
       "shippingBooking.status": { $in: ["not_started", null] },
   };
   const now = new Date();
@@ -138,6 +152,8 @@ export async function claimShiprocketSync(orderId: string, automatic = false) {
     "shiprocketSync.status": "processing",
     "shiprocketSync.attemptToken": token,
     "shiprocketSync.startedAt": now,
+    "shiprocketSync.completedAt": null,
+    "shiprocketSync.errorCode": "",
   };
   let order = await Order.findOneAndUpdate(
     { ...filter, selectedShippingProvider: "shiprocket" },
@@ -157,7 +173,7 @@ export async function claimShiprocketSync(orderId: string, automatic = false) {
 export async function finishShiprocketSync(
   orderId: string,
   token: string,
-  status: "synced" | "unknown",
+  status: "synced" | "failed" | "unknown",
   errorCode = "",
   result?: { orderId: string; shipmentId: string; awbCode: string; courierName: string },
 ) {

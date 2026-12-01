@@ -12,6 +12,7 @@ const CLASSIC_V_NECK_WOMENS_COLOURS = [
   "Navy Blue",
   "Purple",
   "Black",
+  "Coffee",
   "Steel Grey",
   "Lavender",
   "Fuchsia Berry",
@@ -28,27 +29,10 @@ const CLASSIC_V_NECK_COMING_SOON_VARIANTS = new Set([
   "Women:Lavender",
 ]);
 
-const CLASSIC_V_NECK_PREVIEW_IMAGES: Record<"Men" | "Women", string> = {
-  Men: "/images/products/scrubs/men/airforce-blue/01-full-front.jpg",
-  Women: "/images/products/scrubs/women/airforce-blue/01-full-front.jpg",
-};
+const CLASSIC_V_NECK_PLACEHOLDER =
+  "/images/products/scrubs/classic/image-unavailable.svg";
 
 const CLASSIC_V_NECK_IMAGE_GALLERIES: Record<string, string[]> = {
-  "Men:Fuchsia Berry": [
-    "/images/products/scrubs/men/wine/01-full-front.jpg",
-  ],
-  "Men:Steel Grey": [
-    "/images/products/scrubs/men/black/01-full-front.jpg",
-  ],
-  "Men:Lavender": [
-    "/images/products/scrubs/men/airforce-blue/01-full-front.jpg",
-  ],
-  "Men:Navy Blue": [
-    "/images/products/scrubs/men/royal-blue/01-full-front.jpg",
-  ],
-  "Men:Purple": [
-    "/images/products/scrubs/men/olive/01-full-front.jpg",
-  ],
   "Women:Black": [
     "/images/products/scrubs/classic/women/black/front.png",
     "/images/products/scrubs/classic/women/black/back.png",
@@ -57,6 +41,15 @@ const CLASSIC_V_NECK_IMAGE_GALLERIES: Record<string, string[]> = {
     "/images/products/scrubs/classic/women/black/pocket.png",
     "/images/products/scrubs/classic/women/black/detail.png",
     "/images/products/scrubs/classic/women/black/fabric.png",
+  ],
+  "Women:Coffee": [
+    "/images/products/scrubs/classic/women/cofee/front.png",
+    "/images/products/scrubs/classic/women/cofee/back.png",
+    "/images/products/scrubs/classic/women/cofee/side.png",
+    "/images/products/scrubs/classic/women/cofee/lifestyle.png",
+    "/images/products/scrubs/classic/women/cofee/Pocket.png",
+    "/images/products/scrubs/classic/women/cofee/details.png",
+    "/images/products/scrubs/classic/women/cofee/fabric.png",
   ],
   "Women:Navy Blue": [
     "/images/products/scrubs/classic/women/navy-blue/Front.png",
@@ -75,15 +68,6 @@ const CLASSIC_V_NECK_IMAGE_GALLERIES: Record<string, string[]> = {
     "/images/products/scrubs/classic/women/purple/pocket.png",
     "/images/products/scrubs/classic/women/purple/detail.png",
     "/images/products/scrubs/classic/women/purple/fabric.png",
-  ],
-  "Women:Steel Grey": [
-    "/images/products/scrubs/women/black/01-full-front.jpg",
-  ],
-  "Women:Lavender": [
-    "/images/products/scrubs/classic/women/purple/front.png",
-  ],
-  "Women:Fuchsia Berry": [
-    "/images/products/scrubs/women/wine/01-full-front.jpg",
   ],
 };
 
@@ -107,7 +91,7 @@ const CLASSIC_V_NECK_PRODUCTS: Product[] =
       [];
     const image =
       images[0] ??
-      CLASSIC_V_NECK_PREVIEW_IMAGES[gender];
+      CLASSIC_V_NECK_PLACEHOLDER;
     const productImages = images.length > 0 ? images : [image];
     const isComingSoon = CLASSIC_V_NECK_COMING_SOON_VARIANTS.has(
       `${gender}:${colour}`,
@@ -3180,7 +3164,7 @@ export function getAvailableClassicVNeckProductImage(
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
   const imageDirectory =
-    `/images/products/scrubs/classic/${gender.toLowerCase()}/${colourSlug}/`;
+    `/images/products/scrubs/classic/${gender.toLowerCase()}/${colourSlug === "coffee" ? "cofee" : colourSlug}/`;
   const gallery = [
     ...(product.colorImages?.[colour] ?? []),
     ...(product.images ?? []),

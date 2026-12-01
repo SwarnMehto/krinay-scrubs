@@ -27,6 +27,7 @@ export async function GET() {
 
     const inventory =
       await Inventory.find({})
+        .select("productId color topStock bottomStock -_id")
         .sort({
           gender: 1,
           color: 1,
@@ -40,6 +41,7 @@ export async function GET() {
       },
       {
         status: 200,
+        headers: { "Cache-Control": "no-store" },
       },
     );
   } catch (error) {

@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
+import mongoose from "mongoose";
 
 import { connectDatabase } from "@/lib/mongodb";
 import { requireAdmin } from "@/lib/require-admin";
 import Inventory from "@/models/Inventory";
+import InventoryChange from "@/models/InventoryChange";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +18,7 @@ function cleanStock(value: unknown) {
   const number = Number(value);
 
   if (
-    !Number.isInteger(number) ||
+    !Number.isSafeInteger(number) ||
     number < 0
   ) {
     return null;
@@ -103,6 +105,9 @@ export async function PATCH(
   request: Request,
 ) {
   try {
+    if (request.headers.get("origin") !== new URL(request.url).origin) {
+      return NextResponse.json({ success: false, message: "Invalid origin." }, { status: 403 });
+    }
     /*
      * -----------------------------------------------------
      * ADMIN AUTHENTICATION
@@ -150,6 +155,9 @@ export async function PATCH(
     const stock = cleanStock(
       body.stock,
     );
+    const previousStock = typeof body.previousStock === "number"
+      ? cleanStock(body.previousStock)
+      : null;
 
     /*
      * -----------------------------------------------------
@@ -161,7 +169,8 @@ export async function PATCH(
       !color ||
       !part ||
       !size ||
-      stock === null
+      stock === null ||
+      previousStock === null
     ) {
       return NextResponse.json(
         {
@@ -187,60 +196,30 @@ export async function PATCH(
         ? "topStock"
         : "bottomStock";
 
-    const inventory =
-      await Inventory.findOne({
-        productId,
-        color,
+    await InventoryChange.init();
+    const session = await mongoose.startSession();
+    let updated = false;
+    try {
+      await session.withTransaction(async () => {
+        updated = false;
+        const inventory = await Inventory.findOneAndUpdate(
+          { productId, color, [field]: { $elemMatch: { size, stock: previousStock } } },
+          { $set: { [`${field}.$.stock`]: stock } },
+          { session, new: true },
+        );
+        if (!inventory) return;
+        await InventoryChange.create([{
+          productId, productName: inventory.productName, color, part, size,
+          previousStock, newStock: stock, actor: auth.session.email,
+        }], { session });
+        updated = true;
       });
-
-    if (!inventory) {
-      return NextResponse.json(
-        {
-          success: false,
-          message:
-            "Inventory record not found.",
-        },
-        {
-          status: 404,
-        },
-      );
+    } finally {
+      await session.endSession();
     }
-
-    /*
-     * -----------------------------------------------------
-     * FIND SIZE
-     * -----------------------------------------------------
-     */
-    const entries =
-      inventory[field];
-
-    const entry =
-      entries.find(
-        (current) =>
-          current.size === size,
-      );
-
-    if (!entry) {
-      return NextResponse.json(
-        {
-          success: false,
-          message:
-            "Size not found in inventory.",
-        },
-        {
-          status: 404,
-        },
-      );
+    if (!updated) {
+      return NextResponse.json({ success: false, message: "Stock changed. Reload and try again." }, { status: 409 });
     }
-
-    /*
-     * -----------------------------------------------------
-     * UPDATE STOCK
-     * -----------------------------------------------------
-     */
-    entry.stock = stock;
-
-    await inventory.save();
 
     console.log(
       "[ADMIN_INVENTORY_UPDATED]",
@@ -268,7 +247,6 @@ export async function PATCH(
         message:
           "Inventory updated successfully.",
 
-        inventory,
       },
       {
         status: 200,

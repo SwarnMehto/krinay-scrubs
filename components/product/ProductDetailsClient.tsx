@@ -190,6 +190,10 @@ const colorMap: Record<
 
     "#7e22ce",
 
+  Coffee:
+
+    "#6F4E37",
+
   Green:
 
     "#16a34a",
@@ -217,6 +221,7 @@ const CLASSIC_V_NECK_COLOUR_ORDER = [
   "Navy Blue",
   "Purple",
   "Black",
+  "Coffee",
 ] as const;
 
 const SCRUB_VARIANT_SLUGS: Record<string, Record<string, string>> = {
@@ -268,6 +273,7 @@ const CLASSIC_V_NECK_VARIANT_SLUGS: Record<
     "Navy Blue": "womens-classic-v-neck-scrub-set-navy-blue",
     Purple: "womens-classic-v-neck-scrub-set-purple",
     Black: "womens-classic-v-neck-scrub-set-black",
+    Coffee: "womens-classic-v-neck-scrub-set-coffee",
   },
 };
 
@@ -336,7 +342,7 @@ export default function ProductDetailsClient({
       ? product.colors
       : product.style === "v-neck"
       ? CLASSIC_V_NECK_COLOUR_ORDER.filter(
-          (color) => color !== "Black" || product.gender === "Women",
+          (color) => !["Black", "Coffee"].includes(color) || product.gender === "Women",
         )
       : SCRUB_COLOUR_ORDER;
 
@@ -608,63 +614,14 @@ scrubColours.includes(requestedColour)
 
    */
 
-  const initialReviewCount =
+  const [liveReviewStats, setLiveReviewStats] = useState<{
+    productId: string;
+    count: number;
+    rating: number;
+  } | null>(null);
 
-    product.reviews.length;
-
-  const initialReviewRating =
-
-    initialReviewCount > 0
-
-      ? Number(
-
-          (
-
-            product.reviews.reduce(
-
-              (total, review) =>
-
-                total + review.rating,
-
-              0,
-
-            ) /
-
-            initialReviewCount
-
-          ).toFixed(1),
-
-        )
-
-      : 0;
-
-  const [
-
-    liveReviewCount,
-
-    setLiveReviewCount,
-
-  ] =
-
-    useState(
-
-      initialReviewCount,
-
-    );
-
-  const [
-
-    liveRating,
-
-    setLiveRating,
-
-  ] =
-
-    useState(
-
-      initialReviewRating,
-
-    );
+  const liveReviewCount = liveReviewStats?.productId === product.id ? liveReviewStats.count : 0;
+  const liveRating = liveReviewStats?.productId === product.id ? liveReviewStats.rating : 0;
 
   /*
 
@@ -694,7 +651,9 @@ scrubColours.includes(requestedColour)
 
   const selectedInventoryQuantities: number[] = [];
 
-  if (
+  if (product.productType === "lab-coat") {
+    selectedInventoryQuantities.push(getScrubStock("top", selectedSize));
+  } else if (
     purchaseType === "set" ||
     purchaseType === "top"
   ) {
@@ -703,17 +662,17 @@ scrubColours.includes(requestedColour)
     );
   }
 
-  if (
+  if (product.productType === "scrub" && (
     purchaseType === "set" ||
     purchaseType === "bottom"
-  ) {
+  )) {
     selectedInventoryQuantities.push(
       getScrubStock("bottom", supportsPurchaseOptions ? selectedBottomSize : selectedSize),
     );
   }
 
   const availableQuantity =
-    product.productType === "scrub"
+    product.productType === "scrub" || product.productType === "lab-coat"
       ? inventoryState.status === "ready" &&
         selectedInventoryQuantities.length > 0
         ? Math.min(...selectedInventoryQuantities)
@@ -721,7 +680,7 @@ scrubColours.includes(requestedColour)
       : product.stock;
 
   const inventoryAvailableForSelection =
-    product.productType !== "scrub" ||
+    (product.productType !== "scrub" && product.productType !== "lab-coat") ||
     (inventoryState.status === "ready" &&
       Boolean(selectedColor) &&
       availableQuantity >= quantity);
@@ -729,7 +688,7 @@ scrubColours.includes(requestedColour)
   const canPurchase =
     !isProductComingSoon(product) &&
     product.inStock &&
-    (product.productType === "scrub"
+    (product.productType === "scrub" || product.productType === "lab-coat"
       ? inventoryAvailableForSelection
       : product.stock > 0);
 
@@ -1112,7 +1071,7 @@ scrubColours.includes(requestedColour)
 
         quantity <
 
-        product.stock
+        availableQuantity
 
       ) {
 
@@ -1277,7 +1236,7 @@ scrubColours.includes(requestedColour)
 
       if (
         !product.inStock ||
-        (product.productType !== "scrub" &&
+        (product.productType !== "scrub" && product.productType !== "lab-coat" &&
           product.stock <= 0)
       ) {
 
@@ -1458,7 +1417,7 @@ scrubColours.includes(requestedColour)
       if (
         quantity >
         product.stock
-        && product.productType !== "scrub"
+        && product.productType !== "scrub" && product.productType !== "lab-coat"
       ) {
 
         toast.error(
@@ -1471,7 +1430,7 @@ scrubColours.includes(requestedColour)
       }
 
       if (
-        product.productType === "scrub" &&
+        (product.productType === "scrub" || product.productType === "lab-coat") &&
         inventoryState.status !== "ready"
       ) {
         toast.error(
@@ -1483,7 +1442,7 @@ scrubColours.includes(requestedColour)
       }
 
       if (
-        product.productType === "scrub" &&
+        (product.productType === "scrub" || product.productType === "lab-coat") &&
         !inventoryAvailableForSelection
       ) {
         toast.error(
@@ -2123,7 +2082,7 @@ scrubColours.includes(requestedColour)
 
             <div className="mt-5 flex flex-wrap items-center gap-3">
 
-              {liveReviewCount >
+              {liveReviewStats?.productId === product.id && (liveReviewCount >
 
               0 ? (
 
@@ -2179,7 +2138,7 @@ scrubColours.includes(requestedColour)
 
                 </span>
 
-              )}
+              ))}
 
               {isProductComingSoon(product) ? (
                 <span className="text-sm font-bold text-[#922424]">
@@ -2716,12 +2675,12 @@ scrubColours.includes(requestedColour)
                 }
 
                 isOutOfStock={(size) =>
-                  product.productType === "scrub" &&
+                  (product.productType === "scrub" || product.productType === "lab-coat") &&
                   (inventoryState.status !== "ready" ||
-                    Math.min(
+                    (product.productType === "lab-coat" ? getScrubStock("top", size) : Math.min(
                       getScrubStock("top", size),
                       getScrubStock("bottom", size),
-                    ) < quantity)
+                    )) < quantity)
                 }
 
                 onGuide={() =>
@@ -3076,7 +3035,7 @@ scrubColours.includes(requestedColour)
 
                   {isProductComingSoon(product)
                     ? "Coming Soon"
-                    : product.productType === "scrub" &&
+                    : (product.productType === "scrub" || product.productType === "lab-coat") &&
                   inventoryState.status !== "ready"
                     ? inventoryState.status === "error"
                       ? "Stock unavailable"
@@ -3511,17 +3470,7 @@ scrubColours.includes(requestedColour)
 
         ) => {
 
-          setLiveRating(
-
-            rating,
-
-          );
-
-          setLiveReviewCount(
-
-            count,
-
-          );
+          setLiveReviewStats({ productId: product.id, rating, count });
 
         }}
 

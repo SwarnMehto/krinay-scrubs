@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { Heart, Star } from "lucide-react";
+import { Heart } from "lucide-react";
 
 import { isProductComingSoon } from "@/lib/product-availability";
 import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
@@ -35,6 +35,7 @@ const COLOR_HEX: Record<string, string> = {
   Lavender: "#c4b5fd",
   "Navy Blue": "#16375b",
   Purple: "#7e22ce",
+  Coffee: "#6F4E37",
   "Pastel Lilac": "#b7a2da",
   Eucalyptus: "#789a8d",
   White: "#ffffff",
@@ -209,19 +210,6 @@ export default function CollectionProductCard({
   const styleLabel =
     getStyleLabel(product);
 
-  /*
-   * =========================================================
-   * RATING
-   * =========================================================
-   */
-
-  const displayRating =
-    product.productType ===
-      "scrub" &&
-    product.inStock
-      ? 5
-      : product.rating ?? 0;
-
   return (
     <article className="group w-full min-w-0 bg-white">
       {/* ========================================
@@ -335,21 +323,6 @@ export default function CollectionProductCard({
             {styleLabel}
           </span>
 
-          {displayRating > 0 && (
-            <div className="flex items-center gap-1">
-              <Star
-                size={13}
-                fill="currentColor"
-                className="text-[#ff8178]"
-              />
-
-              <span className="text-[12px] font-medium text-[#ff8178]">
-                {displayRating.toFixed(
-                  1,
-                )}
-              </span>
-            </div>
-          )}
         </div>
 
         {/* PRODUCT NAME */}

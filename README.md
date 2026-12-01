@@ -18,6 +18,36 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 ## Checkout and shipping
 
+### Public inventory and owner access
+
+`/inventory` displays catalogue variants using live MongoDB inventory. Missing
+records or sizes are shown as unconfigured, not as invented stock. A lab-coat
+size cannot be purchased until its quantity has been explicitly entered; coat
+quantities are stored in the existing inventory model's `topStock`. Existing
+orders without the new inventory-tracking marker keep their historical behavior.
+Public pages refresh inventory every 15 seconds and on focus; the saving
+browser refreshes immediately. Checkout rechecks stock transactionally.
+
+Configure these server-side environment variables before using owner access:
+
+- `INVENTORY_ADMIN_EMAIL=krinayclothing@gmail.com`
+- `INVENTORY_OTP_EMAIL=krinayclothing@gmail.com`
+- `INVENTORY_AUTH_SECRET`: a unique cryptographically random secret of at
+  least 32 characters.
+- `RESEND_API_KEY`: the existing Resend API key for the verified sending domain.
+
+The login and recipient addresses are separate settings with no default.
+Changing the configured owner invalidates existing owner sessions. Codes expire
+after five minutes, are single-use, and have database-backed request and
+verification limits. Owner sessions expire after eight hours and can be
+revoked by signing out. Existing admin permissions remain unchanged.
+
+Stock edits and their audit records are committed together with a
+compare-and-set check. MongoDB must support transactions and permit the
+inventory unique index and access-record TTL index. Do not initialize unknown
+quantities from catalogue defaults: the owner must enter actual physical stock.
+Only the latest 100 stock changes are displayed in the owner history.
+
 Checkout requests require an `x-checkout-idempotency-key` UUIDv4. The browser
 keeps its key and a fingerprint in session storage until checkout succeeds.
 Retries with the same key and payload return the original order; changing the
@@ -93,6 +123,47 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 
 ## Deploy on Vercel
 
+### Product reviews
+
+Guests may submit without an account. Contact details are private and validated
+for format only, not ownership. Guests are limited to one review per normalized
+contact and product; signed-in users are limited to one per account and product.
+Contact-based and site-wide database rate limits and a honeypot reduce
+abuse, but cannot establish identity or prevent determined spam. A verified
+purchase requires a signed-in account with a verified contact matching a
+delivered order. New valid
+reviews publish immediately; legacy pending, rejected and unreviewed records
+remain non-public. Authenticated admins can manage reviews at `/admin/reviews`;
+deletion is reversible and changes are recorded in each review's audit history.
+Unverified contacts can be spoofed, including to block another person's
+contact/product pair; monitor abuse and consider ownership verification if needed.
+
+Customers may attach up to three JPEG, PNG or WebP photos, each at most 1 MiB.
+The server decodes, validates and resizes these images before uploading them.
+The existing Cloudinary server credentials (`CLOUDINARY_CLOUD_NAME`,
+`CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`) are required for photo uploads.
+Photos use authenticated delivery and are exposed only after the review is
+published. Confirm authenticated Cloudinary uploads and signed delivery in an
+isolated test account before using real customer photos. An interrupted upload
+may leave an `uploading` review or an orphaned authenticated asset requiring
+admin investigation.
+The public reviews page loads published reviews across all products in
+pages of 100. Product pages show only reviews for that product; totals and
+averages include published records only. Review data
+and rate-limit buckets are stored in MongoDB; the rate-limit collection needs
+its `expiresAt` TTL index (created by Mongoose when automatic index creation is
+enabled). No production data migration is required.
+
+Each new review creates a notification to `krinayclothing@gmail.com` via
+`RESEND_API_KEY`; `NEXT_PUBLIC_SITE_URL` must be a valid HTTPS site URL for the
+admin link. The notification state is saved independently of the review, so a
+failed email does not remove a published review. Admins can retry from the
+review detail. Retries reuse a Resend idempotency key; after 23 hours from the
+first attempt they are blocked because the provider's idempotency window may
+have expired. Check Resend delivery and handle these cases manually. A stuck
+`sending` state may be retried after five minutes. Confirm real email delivery
+and authenticated photo URLs in isolated provider accounts before launch.
+
 ### WhatsApp order notifications
 
 Set these server-side environment variables in the appropriate Vercel environment:
@@ -126,7 +197,12 @@ acceptance is not delivery; check MSG91 delivery reports. Per-channel failed
 attempts can be retried by an admin; unknown or in-flight outcomes must be
 investigated in MSG91 and are not retried automatically. Sanitized provider
 responses, HTTP status and request IDs are stored on order notification attempts;
-long responses are truncated.
+only an allowlisted diagnostic summary is retained, not raw provider messages.
+Legacy attempts also retain HTTP status and safe request IDs when available.
+
+The current admin template mapping does not include a delivery address. Confirm
+the approved template's body text, variable order and language in MSG91 before
+changing the mapping or enabling V2; do not infer them from the template name.
 
 To test, `MSG91_WHATSAPP_V2_ENABLED` must be exactly `true`. Enabling it also
 switches real order notifications to V2, so use an isolated test environment

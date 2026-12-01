@@ -164,7 +164,9 @@ export async function notifyOrderWhatsApp(
     throw new Error("Unable to persist WhatsApp notification outcome.");
   }
 
-  console.info(`[WHATSAPP_NOTIFICATION] ${JSON.stringify({ channel, status, code, providerCode })}`);
+  console.info(`[WHATSAPP_NOTIFICATION] ${JSON.stringify({
+    channel, status, code, providerCode, requestId, httpStatus,
+  })}`);
   return result.sent
     ? { sent: true, id: result.requestId }
     : { sent: false, error: result.error, code: result.code, outcome: result.outcome,

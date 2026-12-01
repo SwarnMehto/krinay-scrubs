@@ -79,6 +79,16 @@ function buildRequiredStock(
       continue;
     }
 
+    if (item.inventoryTrackedPart === "top") {
+      add({
+        productId: item.productId,
+        color: item.color,
+        part: "top",
+        size: item.size,
+        quantity,
+      });
+    }
+
     if (
       item.purchaseType ===
         "set" ||

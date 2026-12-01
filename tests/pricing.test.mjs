@@ -153,7 +153,7 @@ test("Classic V-Neck prices include their extended-size price instead of Athleti
   const classic = products.filter(
     (product) => product.style === "v-neck" && product.inStock,
   );
-  assert.equal(classic.length, 3);
+  assert.equal(classic.length, 4);
   for (const product of classic) {
     assert.equal(product.price, 1099, product.slug);
     assert.ok(product.sizes.includes("XL"), product.slug);
@@ -246,31 +246,22 @@ test("apron product identification rejects scrub-only embroidery choices", () =>
   );
 });
 
-test("homepage New Launch and New Arrivals use catalog metadata without duplicates", () => {
-  const { newLaunchProducts, newArrivals } =
-    getHomeProductCollections(products);
-  const launchIds = new Set(newLaunchProducts.map((product) => product.id));
-
-  assert.ok(newLaunchProducts.length > 0);
+test("homepage New Arrivals include each available Classic colour without duplicates", () => {
+  const { newArrivals } = getHomeProductCollections(products);
   assert.ok(newArrivals.length > 0);
-  assert.ok(
-    newLaunchProducts.every(
-      (product) =>
-        product.badge?.toLowerCase() === "new" &&
-        product.inStock &&
-        product.stock > 0,
-    ),
-  );
   assert.ok(
     newArrivals.every(
       (product) =>
         product.isNewArrival &&
         product.inStock &&
-        product.stock > 0 &&
-        !launchIds.has(product.id),
+        product.stock > 0,
     ),
   );
-  for (const collection of [newLaunchProducts, newArrivals]) {
+  for (const product of products.filter((p) => p.style === "v-neck" && p.inStock)) {
+    assert.ok(newArrivals.some((item) => item.id === product.id));
+  }
+  assert.equal(new Set(newArrivals.map((product) => product.id)).size, newArrivals.length);
+  for (const collection of [newArrivals]) {
     for (let index = 1; index < collection.length; index++) {
       assert.ok(
         Date.parse(collection[index - 1].createdAt ?? "") >=

@@ -18,13 +18,15 @@ type CustomerOrderWhatsAppPayload = Omit<
 >;
 
 export type Msg91Result =
-  | { sent: true; requestId: string }
+  | { sent: true; requestId: string; httpStatus: number }
   | {
       sent: false;
       outcome: "failed" | "unknown";
       code: string;
       error: string;
       providerCode?: string;
+      requestId?: string;
+      httpStatus?: number;
     };
 
 const MSG91_TEMPLATE_NAMESPACE = "cb8d0aed_06fc_4666_a1da_8665eae9f946";
@@ -148,35 +150,51 @@ async function sendTemplate(
         return failure("TIMEOUT", "MSG91 request timed out; acceptance is unknown.", "unknown");
       }
       if (response.ok) {
-        return failure("INVALID_RESPONSE", "MSG91 returned an unrecognized response.", "unknown");
+        return { sent: false, outcome: "unknown", code: "INVALID_RESPONSE",
+          error: "MSG91 returned an unrecognized response.", httpStatus: response.status };
       }
     }
     const providerCode = getProviderCode(data);
+    const record = data && typeof data === "object" && !Array.isArray(data)
+      ? data as Record<string, unknown> : null;
+    const candidateId = record?.request_id;
+    const requestId = typeof candidateId === "string" &&
+      /^[a-zA-Z0-9_-]{1,128}$/.test(candidateId) &&
+      ![authKey, sender, recipient, target, target.slice(2), ...values.map(String)]
+        .some((value) => value.length >= 4 && candidateId.includes(value))
+      ? candidateId : undefined;
     if (!response.ok) {
       const uncertain = response.status >= 500 || response.status === 408;
-      return failure(
-        `HTTP_${response.status}`,
-        `MSG91 returned HTTP ${response.status}.`,
-        uncertain ? "unknown" : "failed",
-        providerCode,
-      );
+      return {
+        sent: false,
+        outcome: uncertain ? "unknown" : "failed",
+        code: `HTTP_${response.status}`,
+        error: `MSG91 returned HTTP ${response.status}.`,
+        httpStatus: response.status,
+        ...(providerCode ? { providerCode } : {}),
+        ...(requestId ? { requestId } : {}),
+      };
     }
 
     if (!data || typeof data !== "object" || Array.isArray(data)) {
-      return failure("INVALID_RESPONSE", "MSG91 returned an unrecognized response.", "unknown");
+      return { sent: false, outcome: "unknown", code: "INVALID_RESPONSE",
+        error: "MSG91 returned an unrecognized response.", httpStatus: response.status };
     }
     const result = data as Record<string, unknown>;
     if (result.status === "success" && result.hasError === false &&
         (result.errors === null || result.errors === undefined) &&
-        typeof result.request_id === "string" &&
-        /^[a-zA-Z0-9_-]{1,128}$/.test(result.request_id)) {
-      return { sent: true, requestId: result.request_id };
+        requestId) {
+      return { sent: true, requestId, httpStatus: response.status };
     }
     if (result.hasError === true || result.status === "error" || result.status === "failed" ||
         (result.errors !== null && result.errors !== undefined)) {
-      return failure("PROVIDER_REJECTED", "MSG91 rejected the template request.", "failed", providerCode);
+      return { sent: false, outcome: "failed", code: "PROVIDER_REJECTED",
+        error: "MSG91 rejected the template request.", httpStatus: response.status,
+        ...(providerCode ? { providerCode } : {}), ...(requestId ? { requestId } : {}) };
     }
-    return failure("INVALID_RESPONSE", "MSG91 acceptance could not be confirmed.", "unknown");
+    return { sent: false, outcome: "unknown", code: "INVALID_RESPONSE",
+      error: "MSG91 acceptance could not be confirmed.", httpStatus: response.status,
+      ...(requestId ? { requestId } : {}) };
   } catch {
     return controller.signal.aborted
       ? failure("TIMEOUT", "MSG91 request timed out; acceptance is unknown.", "unknown")

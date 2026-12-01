@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { Heart, Star } from "lucide-react";
+import { Heart } from "lucide-react";
 
 import { useInventory } from "@/context/InventoryContext";
 import { hasProductInventoryStock } from "@/lib/inventory-availability";
@@ -57,6 +57,7 @@ const COLOR_HEX: Record<string, string> = {
   "Navy Blue": "#16375b",
 
   Purple: "#7e22ce",
+  Coffee: "#6F4E37",
 
   Eucalyptus: "#789a8d",
 
@@ -86,6 +87,7 @@ const CLASSIC_V_NECK_VARIANT_COLOURS = [
   "Navy Blue",
   "Purple",
   "Black",
+  "Coffee",
 ] as const;
 
 const SCRUB_VARIANT_SLUGS: Record<
@@ -137,6 +139,7 @@ const CLASSIC_V_NECK_VARIANT_SLUGS: Record<
     "Navy Blue": "womens-classic-v-neck-scrub-set-navy-blue",
     Purple: "womens-classic-v-neck-scrub-set-purple",
     Black: "womens-classic-v-neck-scrub-set-black",
+    Coffee: "womens-classic-v-neck-scrub-set-coffee",
   },
 };
 
@@ -427,15 +430,6 @@ export default function ProductCard({
   })();
 
   /* =======================================================
-     RATING
-     ======================================================= */
-
-  const displayRating =
-    product.inStock
-      ? 5
-      : product.rating;
-
-  /* =======================================================
      RENDER
      ======================================================= */
 
@@ -618,25 +612,6 @@ export default function ProductCard({
             <span />
           )}
 
-          {displayRating > 0 &&
-            !isComingSoon && (
-              <div className="flex items-center gap-1">
-
-                <Star
-                  size={13}
-                  fill="currentColor"
-                  className="text-[#ff8178]"
-                />
-
-                <span className="text-[12px] font-medium text-[#ff8178]">
-                  {displayRating.toFixed(
-                    1,
-                  )}
-                </span>
-
-              </div>
-            )}
-
         </div>
 
         {/* =================================================
@@ -711,7 +686,7 @@ export default function ProductCard({
             <div className="mt-4 flex min-h-[24px] flex-wrap items-center gap-2">
               {(product.style === "v-neck"
                 ? CLASSIC_V_NECK_VARIANT_COLOURS.filter(
-                    (color) => color !== "Black" || product.gender === "Women",
+                    (color) => !["Black", "Coffee"].includes(color) || product.gender === "Women",
                   )
                 : SCRUB_VARIANT_COLOURS
               ).map(

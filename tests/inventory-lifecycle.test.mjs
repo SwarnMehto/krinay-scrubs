@@ -267,6 +267,26 @@ test("single-size Classic sets reserve both selected sizes and use live stock", 
   );
 });
 
+test("lab coat orders reserve the selected configured size without changing legacy orders", async () => {
+  const prepareOrderItems = loadPrepareOrderItems();
+  const [item] = prepareOrderItems([{ productId: "4-female", color: "White", size: "M", quantity: 1 }]);
+  assert.equal(item.purchaseType, "");
+  assert.equal(item.inventoryTrackedPart, "top");
+  const harness = createInventoryHarness([{
+    productId: "4-female", color: "White", topStock: [{ size: "M", stock: 1 }], bottomStock: [],
+  }]);
+  const order = await harness.service.createOrderWithInventoryReservation({ ...makeOrder(), items: [item] });
+  assert.equal(harness.inventory[0].topStock[0].stock, 0);
+  await assert.rejects(harness.service.createOrderWithInventoryReservation({ ...makeOrder(), items: [item] }), /does not have enough stock/);
+  await harness.service.cancelOrderAndRestoreInventory(order._id);
+  assert.equal(harness.inventory[0].topStock[0].stock, 1);
+  const legacy = { ...item, inventoryTrackedPart: "" };
+  await harness.service.createOrderWithInventoryReservation({ ...makeOrder(), items: [legacy] });
+  assert.equal(harness.inventory[0].topStock[0].stock, 1);
+  const missing = createInventoryHarness([]);
+  await assert.rejects(missing.service.createOrderWithInventoryReservation({ ...makeOrder(), items: [item] }), /does not have enough stock/);
+});
+
 test("Classic Top, Bottom and Set use separate prices and deduct only their own inventory", async () => {
   const prepareOrderItems = loadPrepareOrderItems();
   const liveClassic = products.filter(
@@ -274,7 +294,7 @@ test("Classic Top, Bottom and Set use separate prices and deduct only their own 
   );
   assert.deepEqual(
     liveClassic.map((item) => item.colors[0]).sort(),
-    ["Black", "Navy Blue", "Purple"],
+    ["Black", "Coffee", "Navy Blue", "Purple"],
   );
 
   for (const product of liveClassic) {

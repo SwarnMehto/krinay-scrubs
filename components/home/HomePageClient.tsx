@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -9,9 +8,7 @@ import {
   ChevronRight,
   Headphones,
   PackageCheck,
-  RefreshCcw,
   ShieldCheck,
-  Star,
   Truck,
   Users,
 } from "lucide-react";
@@ -24,14 +21,10 @@ import {
 import ProductCard from "@/components/product/ProductCard";
 import HomeHero from "@/components/home/HomeHero";
 import HomeImage from "@/components/home/HomeImage";
-import {
-  getAvailableClassicVNeckProductImage,
-  products,
-} from "@/data/products";
+import { products } from "@/data/products";
 import {
   communityImages,
   homeCollections,
-  homeTestimonials,
 } from "@/data/homepage";
 import { getHomeProductCollections } from "@/lib/home-product-collections";
 import type { Product } from "@/types/product";
@@ -94,52 +87,12 @@ const institutionsServed = [
 ];
 
 const shopByColours = [
-  {
-    name: "Airforce",
-    label: "Airforce",
-    hex: "#385467",
-    href: "/shop?colour=Airforce%20Blue",
-    available: true,
-  },
-  {
-    name: "Royal Blue",
-    label: "Royal Blue",
-    hex: "#0066D9",
-    href: "/shop?colour=Royal%20Blue",
-    available: true,
-  },
-  {
-    name: "black",
-    label: "black",
-    hex: "#111827",
-    href: "/shop?colour=Black",
-    available: true,
-  },
-  {
-    name: "Wine",
-    label: "Wine",
-    hex: "#8B1E3F",
-    href: "/shop?colour=Wine",
-    available: true,
-  },
-  {
-    name: "Coffee",
-    label: "Coffee",
-    hex: "#6F4E37",
-    href: "/shop?colour=Coffee",
-    available: false,
-  },
-  {
-    name: "Olive",
-    label: "Olive",
-    hex: "#808000",
-    href: "/shop?colour=Olive",
-    available: true,
-  },
-];
-
-const classicVNeckColours = [
-  { name: "Black", hex: "#000000" },
+  { name: "Airforce", filter: "Airforce Blue", hex: "#385467" },
+  { name: "Royal Blue", filter: "Royal Blue", hex: "#0066D9" },
+  { name: "Black", filter: "Black", hex: "#111827" },
+  { name: "Wine", filter: "Wine", hex: "#8B1E3F" },
+  { name: "Coffee", filter: "Coffee", hex: "#76513B" },
+  { name: "Olive", filter: "Olive", hex: "#808000" },
   { name: "Navy Blue", hex: "#16375b" },
   { name: "Purple", hex: "#7e22ce" },
   { name: "Fuchsia Berry", hex: "#c026d3" },
@@ -149,12 +102,10 @@ const classicVNeckColours = [
 
 
 export default function HomePageClient() {
-  const [shopByColourGender, setShopByColourGender] =
-    useState<"Women" | "Men">("Women");
   const scrubProducts = products.filter(
     (product) => product.category !== "Lab Coats",
   );
-  const { newLaunchProducts, newArrivals } =
+  const { newArrivals } =
     getHomeProductCollections(products);
 
   const bestsellers = [...scrubProducts]
@@ -177,20 +128,9 @@ export default function HomePageClient() {
 
       <TrustStrip />
 
-      <ShopByColourSection
-        gender={shopByColourGender}
-        onGenderChange={setShopByColourGender}
-      />
+      <ShopByColourSection />
 
       <CollectionSection />
-
-      <ProductSection
-        eyebrow="Just Dropped"
-        title="New Launch"
-        description="Discover newly launched designs from the Krinay catalog."
-        href="/shop?collection=new-arrivals"
-        products={newLaunchProducts}
-      />
 
       <ProductSection
         eyebrow="Just Dropped"
@@ -277,198 +217,36 @@ function TrustStrip() {
   );
 }
 
-function ShopByColourSection({
-  gender,
-  onGenderChange,
-}: {
-  gender: "Women" | "Men";
-  onGenderChange: (gender: "Women" | "Men") => void;
-}) {
+function ShopByColourSection() {
   return (
     <section className="page-gutter bg-white py-16 lg:py-20">
       <div className="mx-auto max-w-7xl">
         <SectionHeading
           eyebrow="Find your colour"
           title="Shop scrubs by colour"
-          description="Explore scrub colours for women and men. Classic V-Neck shades are available only when that collection has an active product and verified product images."
+          description="Explore scrub colours for women and men across our collections."
           href="/shop"
           linkLabel="View All Scrubs"
         />
 
-        <div className="mt-7 flex justify-center">
-          <div
-            aria-label="Choose a scrub collection"
-            className="inline-flex rounded-full border border-[#eadada] bg-[#faf7f2] p-1"
-            role="group"
-          >
-            {(["Women", "Men"] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={gender === option}
-                onClick={() => onGenderChange(option)}
-                className={`min-h-11 rounded-full px-5 text-sm font-bold transition ${
-                  gender === option
-                    ? "bg-[#922424] text-white shadow-sm"
-                    : "text-slate-700 hover:text-[#922424]"
-                }`}
-              >
-                {option}
-              </button>
-            ))}
-          </div>
-        </div>
-
         <div className="mt-10 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-          {shopByColours.map((colour) => {
-            const cardContent = (
-              <>
-                <div className="relative mx-auto w-fit">
-  <span
-    className="mx-auto block h-20 w-20 rounded-full border-4 border-white shadow-md ring-1 ring-black/10 transition group-hover:scale-105"
-    style={{ backgroundColor: colour.hex }}
-  />
-
-  {!colour.available && (
-    <span className="absolute -right-4 -top-3 rounded-full bg-[#922424] px-2.5 py-1 text-[9px] font-black uppercase tracking-wide text-white shadow-md">
-      Coming Soon
-    </span>
-  )}
-</div>
-
-                <h3 className="mt-4 text-sm font-black text-black">
-                  {colour.label}
-                </h3>
-              </>
-            );
-
-            if (!colour.available) {
-              return (
-                <div
-                  key={colour.name}
-                  aria-label={`${colour.label} coming soon`}
-                  className="group rounded-2xl border border-[#eadada] bg-[#fffdfb] p-4 text-center"
-                >
-                  {cardContent}
-                </div>
-              );
-            }
-
-            return (
+          {shopByColours.map((colour) => (
               <Link
                 key={colour.name}
-                href={colour.href}
+                href={`/shop?colour=${encodeURIComponent(colour.filter ?? colour.name)}`}
                 className="group rounded-2xl border border-[#eadada] bg-white p-4 text-center transition hover:-translate-y-1 hover:border-[#922424] hover:shadow-lg"
               >
-                {cardContent}
+                <span
+                  aria-hidden="true"
+                  className="mx-auto block h-20 w-20 rounded-full border-4 border-white shadow-md ring-1 ring-black/10 transition group-hover:scale-105"
+                  style={{ backgroundColor: colour.hex }}
+                />
+                <h3 className="mt-4 text-sm font-black text-black">{colour.name}</h3>
               </Link>
-            );
-          })}
-          {classicVNeckColours.map((colour) => {
-            return (
-              <ClassicVNeckColourCard
-                key={`classic-${colour.name}`}
-                colour={colour}
-                gender={gender}
-              />
-            );
-          })}
+          ))}
         </div>
       </div>
     </section>
-  );
-}
-
-function ClassicVNeckColourCard({
-  colour,
-  gender,
-}: {
-  colour: (typeof classicVNeckColours)[number];
-  gender: "Women" | "Men";
-}) {
-  const [imageFailed, setImageFailed] = useState(false);
-  const productImage = getAvailableClassicVNeckProductImage(
-    gender,
-    colour.name,
-  );
-  const availableProduct =
-    productImage && !imageFailed
-      ? productImage
-      : null;
-
-  const isWomensClassicSwatch =
-    gender === "Women" &&
-    availableProduct !== null &&
-    ["Black", "Navy Blue", "Purple"].includes(colour.name);
-
-  const cardContent = isWomensClassicSwatch ? (
-    <>
-      <span
-        aria-hidden="true"
-        className="mx-auto block h-20 w-20 rounded-full border-4 border-white shadow-md ring-1 ring-black/10 transition group-hover:scale-105"
-        style={{ backgroundColor: colour.hex }}
-      />
-      <h3 className="mt-4 text-sm font-black text-black">
-        {colour.name}
-      </h3>
-      <p className="mt-1 text-[11px] font-semibold text-slate-500">
-        Classic V-Neck
-      </p>
-    </>
-  ) : (
-    <>
-      <div className="relative aspect-[4/5] overflow-hidden rounded-xl bg-[#faf7f2]">
-        {availableProduct ? (
-          <Image
-            src={availableProduct.image}
-            alt={`${gender} ${colour.name} Classic V-Neck scrubs`}
-            fill
-            sizes="(max-width: 640px) 42vw, (max-width: 1024px) 28vw, 16vw"
-            className="object-cover object-top transition duration-500 group-hover:scale-[1.03]"
-            onError={() => setImageFailed(true)}
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center">
-            <span
-              aria-hidden="true"
-              className="h-20 w-20 rounded-full border-4 border-white shadow-md ring-1 ring-black/10"
-              style={{ backgroundColor: colour.hex }}
-            />
-          </div>
-        )}
-        {!availableProduct && (
-          <span className="absolute right-2 top-2 rounded-full bg-[#922424] px-2.5 py-1.5 text-[9px] font-black uppercase tracking-wide text-white shadow-md">
-            Coming Soon
-          </span>
-        )}
-      </div>
-      <h3 className="mt-3 text-sm font-black text-black">
-        {colour.name}
-      </h3>
-      <p className="mt-1 text-[11px] font-semibold text-slate-500">
-        Classic V-Neck
-      </p>
-    </>
-  );
-
-  if (!availableProduct) {
-    return (
-      <div
-        aria-label={`${colour.name} Classic V-Neck for ${gender}, coming soon`}
-        className="rounded-2xl border border-[#eadada] bg-[#fffdfb] p-4 text-center"
-      >
-        {cardContent}
-      </div>
-    );
-  }
-
-  return (
-    <Link
-      href={`/product/${availableProduct.product.slug}`}
-      className="group rounded-2xl border border-[#eadada] bg-white p-4 text-center transition hover:-translate-y-1 hover:border-[#922424] hover:shadow-lg"
-    >
-      {cardContent}
-    </Link>
   );
 }
 
@@ -936,43 +714,44 @@ function FeaturedReelsSection() {
 }
 
 function TestimonialsSection() {
+  const highlights = [
+    { title: "Thoughtful design", description: "Workwear designed with the demands of healthcare in mind." },
+    { title: "Everyday comfort", description: "Comfort-focused scrubs for busy days and long shifts." },
+    { title: "Considered fit", description: "Styles designed to offer a comfortable, professional fit." },
+    { title: "Practical functionality", description: "Useful details for the tools and essentials of your day." },
+    { title: "Fabric choices", description: "Materials selected for everyday medical workwear." },
+    { title: "Healthcare focused", description: "Made with the needs of healthcare professionals in mind." },
+  ];
   return (
     <section className="page-gutter bg-[#fff7f7] py-16 lg:py-20">
       <div className="mx-auto max-w-7xl">
-        <SectionHeading
-          eyebrow="Healthcare community"
-          title="Loved by professionals"
-          description="Feedback from people who need comfort and functionality every day."
-        />
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1">
+            <SectionHeading
+              eyebrow="Krinay brand highlights"
+              title="Loved by professionals"
+              description="Discover the design priorities behind Krinay Scrubs."
+              href="/reviews"
+              linkLabel="View All Reviews"
+            />
+          </div>
+          <Link
+            href="/reviews"
+            className="inline-flex w-fit shrink-0 items-center justify-center rounded-full bg-[#922424] px-7 py-3.5 text-sm font-bold text-white transition duration-200 hover:bg-[#761b1b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#922424] motion-safe:hover:-translate-y-0.5"
+          >
+            Write a Review
+          </Link>
+        </div>
 
-        <div className="mt-10 grid gap-6 md:grid-cols-3">
-          {homeTestimonials.map((testimonial) => (
+        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {highlights.map((highlight) => (
             <article
-              key={testimonial.id}
-              className="rounded-3xl border border-[#eadada] bg-white p-7"
+              key={highlight.title}
+              className="rounded-3xl border border-[#eadada] bg-white p-5"
             >
-              <div className="flex items-center gap-1 text-[#922424]">
-                {Array.from({ length: 5 }).map((_, index) => (
-                  <Star
-                    key={index}
-                    size={17}
-                    fill={
-                      index < testimonial.rating ? "currentColor" : "none"
-                    }
-                  />
-                ))}
-              </div>
-
-              <p className="mt-6 text-sm leading-7 text-black/65">
-                “{testimonial.review}”
-              </p>
-
-              <div className="mt-7 border-t border-[#eadada] pt-5">
-                <h3 className="font-black text-black">{testimonial.name}</h3>
-                <p className="mt-1 text-xs text-black/50">
-                  {testimonial.role}
-                </p>
-              </div>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#922424]">Brand highlight</p>
+              <h3 className="mt-4 font-black text-black">{highlight.title}</h3>
+              <p className="mt-3 text-sm leading-7 text-black/65">{highlight.description}</p>
             </article>
           ))}
         </div>

@@ -227,6 +227,12 @@ const orderItemSchema = new Schema(
       default: "",
     },
 
+    inventoryTrackedPart: {
+      type: String,
+      enum: ["", "top"],
+      default: "",
+    },
+
     topSize: {
       type: String,
       default: "",

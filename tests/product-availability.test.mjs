@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { getProductBySlug, getScrubCollection, products } from "../data/products.ts";
+import { getAvailableClassicVNeckProductImage, getProductBySlug, getScrubCollection, products } from "../data/products.ts";
 import {
   COMING_SOON_PURCHASE_MESSAGE,
   isProductComingSoon,
@@ -44,7 +44,7 @@ test("shop scrub collections classify existing variants without changing availab
   const athletic = products.filter((product) => getScrubCollection(product) === "athletic");
   const nonScrubs = products.filter((product) => getScrubCollection(product) === null);
 
-  assert.equal(classic.length, 11);
+  assert.equal(classic.length, 12);
   assert.equal(athletic.length, 15);
   assert.equal(nonScrubs.length, 2);
   assert.ok(classic.every((product) => product.id.startsWith("classic-v-neck-")));
@@ -86,6 +86,15 @@ test("active Athletic products remain purchasable", () => {
   assert.equal(athletic.inStock, true, athletic.slug);
   assert.ok(athletic.stock > 0, athletic.slug);
   assert.equal(isProductComingSoon(athletic), false, athletic.slug);
+});
+
+test("Coffee uses its own gallery while variants lacking photos remain unavailable", () => {
+  const coffee = getProductBySlug("womens-classic-v-neck-scrub-set-coffee");
+  assert.ok(coffee?.inStock);
+  assert.equal(coffee.images.length, 7);
+  assert.ok(coffee.images.every((image) => image.includes("/classic/women/cofee/")));
+  assert.equal(getAvailableClassicVNeckProductImage("Women", "Coffee")?.product.id, coffee.id);
+  assert.equal(getAvailableClassicVNeckProductImage("Women", "Lavender"), null);
 });
 
 test("screenshot Classic V-Neck variants have Coming Soon catalog records", () => {
@@ -156,8 +165,7 @@ test("screenshot Classic V-Neck variants have Coming Soon catalog records", () =
     ],
   ];
 
-  const seenImages = new Set();
-  for (const [id, slug, gender, colour, firstSize, image] of selectedVariants) {
+  for (const [id, slug, gender, colour, firstSize] of selectedVariants) {
     const product = products.find((item) => item.id === id);
     assert.ok(product, `product ${id} is present`);
     assert.equal(product.slug, slug);
@@ -170,19 +178,8 @@ test("screenshot Classic V-Neck variants have Coming Soon catalog records", () =
     assert.equal(product.originalPrice, 1599);
     assert.equal(product.sizes[0], firstSize);
     assert.equal(getProductBySlug(slug)?.id, id);
-    assert.equal(product.image, image);
-    assert.equal(product.images[0], image);
-    assert.ok(
-      image.includes(gender === "Men" ? "/scrubs/men/" : "/scrubs/women/") ||
-        (gender === "Women" && image.includes("/classic/women/")),
-      `${slug}: image does not match product gender`,
-    );
-    assert.ok(
-      image.endsWith("/01-full-front.jpg") || image.endsWith("/front.png"),
-      `${slug}: primary image is not a full-front model photo`,
-    );
-    assert.ok(!seenImages.has(image), `${slug}: image is reused`);
-    seenImages.add(image);
+    assert.equal(product.image, "/images/products/scrubs/classic/image-unavailable.svg");
+    assert.equal(product.images[0], product.image);
   }
 });
 

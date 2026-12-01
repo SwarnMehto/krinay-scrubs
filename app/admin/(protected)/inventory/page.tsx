@@ -158,6 +158,14 @@ export default function AdminInventoryPage() {
       return;
     }
 
+    const record = inventory.find((item) => item.productId === productId && item.color === color);
+    const previousStock = (part === "top" ? record?.topStock : record?.bottomStock)
+      ?.find((entry) => entry.size === size)?.stock;
+    if (previousStock === undefined) {
+      setMessage("Inventory changed. Reload and try again.");
+      return;
+    }
+
     /*
      * Update UI immediately.
      */
@@ -209,6 +217,7 @@ export default function AdminInventoryPage() {
             part,
             size,
             stock,
+            previousStock,
           }),
         },
       );

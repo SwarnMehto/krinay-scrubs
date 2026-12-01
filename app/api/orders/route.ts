@@ -614,7 +614,7 @@ function prepareOrderItems(
 
         !product.inStock ||
 
-        product.stock <= 0
+        (product.productType !== "lab-coat" && product.stock <= 0)
 
       ) {
 
@@ -676,6 +676,7 @@ function prepareOrderItems(
 
         product.stock &&
 
+        product.productType !== "lab-coat" &&
         (product.productType !== "scrub" || product.purchaseOptions))
 
       ) {
@@ -1305,6 +1306,10 @@ function prepareOrderItems(
         purchaseType:
 
           product.productType === "scrub" ? "set" : "",
+
+        inventoryTrackedPart:
+
+          product.productType === "lab-coat" ? "top" : "",
 
         topSize:
 

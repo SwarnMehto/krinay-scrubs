@@ -11,21 +11,9 @@ export function getHomeProductCollections(products: Product[]) {
   );
   const byArrivalDate = (first: Product, second: Product) =>
     arrivalTimestamp(second) - arrivalTimestamp(first);
-  const newLaunchProducts = availableProducts
-    .filter((product) => product.badge?.trim().toLowerCase() === "new")
-    .sort(byArrivalDate)
-    .slice(0, 4);
-  const newLaunchIds = new Set(
-    newLaunchProducts.map((product) => product.id),
-  );
   const newArrivals = availableProducts
-    .filter(
-      (product) =>
-        product.isNewArrival &&
-        !newLaunchIds.has(product.id),
-    )
-    .sort(byArrivalDate)
-    .slice(0, 8);
+    .filter((product) => product.isNewArrival)
+    .sort(byArrivalDate);
 
-  return { newLaunchProducts, newArrivals };
+  return { newArrivals };
 }

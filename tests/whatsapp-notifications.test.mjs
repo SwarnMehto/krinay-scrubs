@@ -121,14 +121,16 @@ test("new integration records sanitized rejection and treats ambiguous outcomes 
       status: "error", hasError: true, request_id: "failure-id", errors: {
         code: 123, message: "Invalid template for +91 98765 43210 using test-authkey",
       },
+      detail: "Some unstructured personal data",
     }, { status: 400 });
     const result = await msg91V2.sendCustomerV2(customer);
     assert.equal(result.code, "HTTP_400");
     assert.equal(result.httpStatus, 400);
     assert.equal(result.providerCode, "123");
     assert.equal(result.requestId, "failure-id");
-    assert.match(result.responseBody, /Invalid template/);
+    assert.match(result.responseBody, /"providerCode":"123"/);
     assert.doesNotMatch(result.responseBody, /98765|test-authkey/);
+    assert.doesNotMatch(result.responseBody, /unstructured personal data/);
     globalThis.fetch = async () => Response.json({ status: "success", hasError: true, errors: "bad template" });
     assert.equal((await msg91V2.sendCustomerV2(customer)).code, "PROVIDER_REJECTED");
     globalThis.fetch = async () => Response.json({ status: "success", hasError: false });
@@ -227,8 +229,8 @@ test("MSG91 requests use separate recipients, templates and documented acceptanc
   try {
     const adminResult = await msg91.sendNewOrderWhatsApp(admin);
     const customerResult = await msg91.sendCustomerOrderConfirmedWhatsApp(customer);
-    assert.deepEqual(adminResult, { sent: true, requestId: "local-request-id" });
-    assert.deepEqual(customerResult, { sent: true, requestId: "local-request-id" });
+    assert.deepEqual(adminResult, { sent: true, requestId: "local-request-id", httpStatus: 200 });
+    assert.deepEqual(customerResult, { sent: true, requestId: "local-request-id", httpStatus: 200 });
     for (const call of calls) {
       assert.equal(call.url, "https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/");
       assert.equal(call.options.method, "POST");
@@ -271,15 +273,24 @@ test("invalid phones, authentication, template errors, and ambiguous responses a
     assert.equal(calls, 0);
     const unauthorized = await msg91.sendNewOrderWhatsApp(admin);
     assert.equal(unauthorized.code, "HTTP_401");
+    assert.equal(unauthorized.httpStatus, 401);
     assert.equal(unauthorized.outcome, "failed");
     assert.ok(!unauthorized.error.includes("secret"));
     globalThis.fetch = async () => Response.json({
+      request_id: "failed-request",
       errors: [{ code: 123, message: "private details" }],
     }, { status: 400 });
     const badRequest = await msg91.sendCustomerOrderConfirmedWhatsApp(customer);
     assert.equal(badRequest.code, "HTTP_400");
     assert.equal(badRequest.providerCode, "123");
+    assert.equal(badRequest.httpStatus, 400);
+    assert.equal(badRequest.requestId, "failed-request");
     assert.ok(!JSON.stringify(badRequest).includes("private details"));
+    globalThis.fetch = async () => Response.json({
+      status: "error", request_id: "TestCustomer-local-order", errors: [],
+    }, { status: 400 });
+    const sensitiveId = await msg91.sendCustomerOrderConfirmedWhatsApp(customer);
+    assert.equal(sensitiveId.requestId, undefined);
     globalThis.fetch = async () => Response.json({ code: "secret123" }, { status: 403 });
     const forbidden = await msg91.sendCustomerOrderConfirmedWhatsApp(customer);
     assert.equal(forbidden.code, "HTTP_403");
@@ -620,7 +631,7 @@ test("opt-in integration independently persists diagnostics and prevents duplica
     assert.equal(customerResult.sent, true);
     assert.equal(stored.whatsappNotifications.admin.requestId, "failed-id");
     assert.equal(stored.whatsappNotifications.admin.attempts[0].httpStatus, 200);
-    assert.match(stored.whatsappNotifications.admin.attempts[0].responseBody, /Invalid template/);
+    assert.match(stored.whatsappNotifications.admin.attempts[0].responseBody, /"providerCode":"123"/);
     assert.equal(stored.whatsappNotifications.customer.status, "accepted");
     assert.equal((await notify(stored, "customer", true)).sent, false);
     assert.equal(calls, 2);

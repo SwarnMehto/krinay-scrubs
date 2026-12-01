@@ -72,9 +72,10 @@ export default function InventoryProvider({
 
   useEffect(() => {
     let active = true;
+    let generation = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const load = (attempt: number) => {
+    const load = (attempt: number, currentGeneration: number) => {
       fetch("/api/inventory", {
         cache: "no-store",
       })
@@ -102,7 +103,7 @@ export default function InventoryProvider({
           return payload.inventory;
         })
         .then((inventory) => {
-          if (active) {
+          if (active && generation === currentGeneration) {
             setState({
               status: "ready",
               inventory,
@@ -111,14 +112,14 @@ export default function InventoryProvider({
         })
         .catch((error: unknown) => {
           console.error("[INVENTORY_CLIENT_FETCH_ERROR]", error);
-          if (!active) {
+          if (!active || generation !== currentGeneration) {
             return;
           }
 
           // A transient database/network failure must not leave every size out of stock.
           if (attempt < INVENTORY_FETCH_RETRIES) {
             timer = setTimeout(
-              () => load(attempt + 1),
+              () => load(attempt + 1, currentGeneration),
               1500 * (attempt + 1),
             );
             return;
@@ -131,10 +132,21 @@ export default function InventoryProvider({
         });
     };
 
-    load(0);
+    const refresh = () => {
+      if (timer) clearTimeout(timer);
+      generation += 1;
+      load(0, generation);
+    };
+    refresh();
+    window.addEventListener("inventory-updated", refresh);
+    window.addEventListener("focus", refresh);
+    const interval = setInterval(refresh, 15_000);
 
     return () => {
       active = false;
+      window.removeEventListener("inventory-updated", refresh);
+      window.removeEventListener("focus", refresh);
+      clearInterval(interval);
       if (timer) {
         clearTimeout(timer);
       }

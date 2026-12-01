@@ -1,160 +1,26 @@
-import {
-  timingSafeEqual,
-} from "node:crypto";
-
-import mongoose from "mongoose";
-
-import {
-  NextRequest,
-  NextResponse,
-} from "next/server";
-
-import {
-  connectDatabase,
-} from "@/lib/mongodb";
-
-import Review from "@/models/Review";
+import { NextRequest, NextResponse } from "next/server";
+import { connectDatabase } from "@/lib/mongodb";
+import { requireAdmin } from "@/lib/require-admin";
+import { changeReview } from "@/lib/review-admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function isAdminKeyValid(
-  providedKey: string,
-) {
-  const expectedKey =
-    process.env.REVIEW_ADMIN_KEY?.trim() ??
-    "";
-
-  const cleanProvided =
-    providedKey.trim();
-
-  if (
-    !expectedKey ||
-    !cleanProvided
-  ) {
-    return false;
-  }
-
-  const expectedBuffer =
-    Buffer.from(
-      expectedKey,
-    );
-
-  const providedBuffer =
-    Buffer.from(
-      cleanProvided,
-    );
-
-  if (
-    expectedBuffer.length !==
-    providedBuffer.length
-  ) {
-    return false;
-  }
-
-  return timingSafeEqual(
-    expectedBuffer,
-    providedBuffer,
-  );
-}
-
-export async function DELETE(
-  request: NextRequest,
-
-  context: {
-    params: Promise<{
-      id: string;
-    }>;
-  },
-) {
+export async function DELETE(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
-    const adminKey =
-      request.headers.get(
-        "x-review-admin-key",
-      ) ?? "";
-
-    if (
-      !isAdminKeyValid(
-        adminKey,
-      )
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-
-          message:
-            "Unauthorized.",
-        },
-        {
-          status: 401,
-        },
-      );
+    const admin = await requireAdmin();
+    if (!admin) return NextResponse.json({ success: false, message: "Unauthorized." }, { status: 401 });
+    if (request.headers.get("origin") !== request.nextUrl.origin) {
+      return NextResponse.json({ success: false, message: "Invalid origin." }, { status: 403 });
     }
-
-    const { id } =
-      await context.params;
-
-    if (
-      !mongoose.Types
-        .ObjectId
-        .isValid(id)
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-
-          message:
-            "Invalid review ID.",
-        },
-        {
-          status: 400,
-        },
-      );
-    }
-
+    const { id } = await context.params;
+    if (!/^[a-f\d]{24}$/i.test(id)) return NextResponse.json({ success: false, message: "Invalid review ID." }, { status: 400 });
     await connectDatabase();
-
-    const deletedReview =
-      await Review.findByIdAndDelete(
-        id,
-      );
-
-    if (!deletedReview) {
-      return NextResponse.json(
-        {
-          success: false,
-
-          message:
-            "Review not found.",
-        },
-        {
-          status: 404,
-        },
-      );
-    }
-
-    return NextResponse.json({
-      success: true,
-
-      message:
-        "Review deleted successfully.",
-    });
-  } catch (error) {
-    console.error(
-      "[REVIEW_DELETE_ERROR]",
-      error,
-    );
-
-    return NextResponse.json(
-      {
-        success: false,
-
-        message:
-          "Review delete nahi ho paya.",
-      },
-      {
-        status: 500,
-      },
-    );
+    const changed = await changeReview(id, "delete", admin.session.adminId);
+    if (!changed) return NextResponse.json({ success: false, message: "Review not found or already deleted." }, { status: 404 });
+    return NextResponse.json({ success: true, message: "Review deleted." });
+  } catch {
+    console.error("[REVIEW_DELETE_ERROR] Unable to delete review.");
+    return NextResponse.json({ success: false, message: "Unable to delete review." }, { status: 500 });
   }
 }

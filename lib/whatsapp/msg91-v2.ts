@@ -65,31 +65,15 @@ function providerCode(data: unknown, depth = 0): string | undefined {
   return undefined;
 }
 
-function sanitizeBody(data: unknown, sensitive: string[]): string {
-  const secrets = sensitive.filter(Boolean).sort((a, b) => b.length - a.length);
-  const redactText = (value: string) => {
-    let text = value;
-    for (const secret of secrets) text = text.split(secret).join("[redacted]");
-    return text
-      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[redacted]")
-      .replace(/(?:\+?\d[\s().-]*){8,}/g, "[redacted]");
-  };
-  const redact = (value: unknown, depth: number): unknown => {
-    if (depth > 20) return "[redacted]";
-    if (typeof value === "string") return redactText(value);
-    if (typeof value === "number" && String(value).replace(/\D/g, "").length >= 8) return "[redacted]";
-    if (Array.isArray(value)) return value.map((item) => redact(item, depth + 1));
-    if (value && typeof value === "object") {
-      return Object.fromEntries(Object.entries(value).map(([key, item]) => [
-        redactText(key),
-        /auth|token|phone|mobile|recipient|address|customer|payment|integrated_number|^to$/i.test(key)
-          ? "[redacted]" : redact(item, depth + 1),
-      ]));
-    }
-    return value;
-  };
-  const text = JSON.stringify(redact(data, 0));
-  return text.length > 8192 ? `${text.slice(0, 8192)}...[truncated]` : text;
+function sanitizeBody(data: Record<string, unknown> | null, code?: string): string {
+  if (!data) return "[Non-JSON response omitted]";
+  return JSON.stringify({
+    ...(["success", "error", "failed"].includes(String(data.status))
+      ? { status: data.status } : {}),
+    ...(typeof data.hasError === "boolean" ? { hasError: data.hasError } : {}),
+    ...(code ? { providerCode: code } : {}),
+    ...("errors" in data ? { errorsPresent: data.errors != null } : {}),
+  });
 }
 
 export async function sendMsg91V2(
@@ -154,16 +138,14 @@ export async function sendMsg91V2(
     const record = data && typeof data === "object" && !Array.isArray(data)
       ? data as Record<string, unknown> : null;
     const rawRequestId = safeRequestId(record?.request_id);
-    const requestId = rawRequestId && ![authKey, sender, recipient, target, target?.slice(2)]
-      .some((value) => value && rawRequestId.includes(value)) ? rawRequestId : undefined;
+    const requestId = rawRequestId && ![authKey, sender, recipient, target, target?.slice(2), ...values.map(String)]
+      .some((value) => value && value.length >= 4 && rawRequestId.includes(value)) ? rawRequestId : undefined;
     const code = providerCode(data);
     const details = {
       httpStatus: response.status,
       ...(requestId ? { requestId } : {}),
       ...(code ? { providerCode: code } : {}),
-      ...(raw ? { responseBody: data === null
-        ? "[Non-JSON response omitted]"
-        : sanitizeBody(data, [authKey, sender, recipient, target ?? "", ...values.map(String).filter((value) => value.length >= 4)]) } : {}),
+      ...(raw ? { responseBody: sanitizeBody(record, code) } : {}),
     };
     if (!response.ok) {
       return {

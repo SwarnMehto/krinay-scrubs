@@ -9,6 +9,11 @@ import {
 } from "../lib/inventory-availability.ts";
 import { products } from "../data/products.ts";
 import { getProductSizeSurcharge } from "../lib/size-pricing.ts";
+import {
+  getClassicScrubPartPrice,
+  getScrubSetBasePrice,
+  isClassicScrub,
+} from "../lib/scrub-pricing.ts";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -22,6 +27,11 @@ function loadPrepareOrderItems() {
   const mocks = {
     "@/data/products": { products },
     "@/lib/size-pricing": { getProductSizeSurcharge },
+    "@/lib/scrub-pricing": {
+      getClassicScrubPartPrice,
+      getScrubSetBasePrice,
+      isClassicScrub,
+    },
   };
   runInThisContext(
     `(function(require, module, exports) { ${js}\n exports.prepareOrderItems = prepareOrderItems; })`,
@@ -225,13 +235,16 @@ test("single-size Classic sets reserve both selected sizes and use live stock", 
     productId: product.id,
     color: "Black",
     size: "M",
+    topSize: "M",
+    bottomSize: "M",
+    purchaseType: "set",
     quantity: 50,
   }]);
 
   assert.equal(item.purchaseType, "set");
   assert.equal(item.topSize, "M");
   assert.equal(item.bottomSize, "M");
-  assert.equal(item.basePrice, product.price);
+  assert.equal(item.basePrice, 1099);
 
   const harness = createInventoryHarness([{
     productId: product.id,
@@ -252,6 +265,66 @@ test("single-size Classic sets reserve both selected sizes and use live stock", 
     }),
     /does not have enough stock/,
   );
+});
+
+test("Classic Top, Bottom and Set use separate prices and deduct only their own inventory", async () => {
+  const prepareOrderItems = loadPrepareOrderItems();
+  const liveClassic = products.filter(
+    (item) => item.style === "v-neck" && item.inStock,
+  );
+  assert.deepEqual(
+    liveClassic.map((item) => item.colors[0]).sort(),
+    ["Black", "Navy Blue", "Purple"],
+  );
+
+  for (const product of liveClassic) {
+    const color = product.colors[0];
+    const base = { productId: product.id, color, quantity: 1, topSize: "M", bottomSize: "M" };
+    const priceOf = (purchaseType, extra = {}) =>
+      prepareOrderItems([{ ...base, purchaseType, ...extra }])[0].basePrice;
+
+    assert.equal(priceOf("top"), 500, `${color} top`);
+    assert.equal(priceOf("bottom"), 599, `${color} bottom`);
+    assert.equal(priceOf("set"), 1099, `${color} set`);
+    assert.equal(priceOf("top", { topSize: "XXL" }), 600, `${color} top XXL`);
+    assert.equal(priceOf("set", { topSize: "XXL", bottomSize: "XXL" }), 1199, `${color} set XXL`);
+
+    const stock = (n) => product.sizes.map((size) => ({ size, stock: n }));
+    const harness = createInventoryHarness([
+      { productId: product.id, color, topStock: stock(50), bottomStock: stock(50) },
+    ]);
+    const [top] = prepareOrderItems([{ ...base, purchaseType: "top" }]);
+    const [bottom] = prepareOrderItems([{ ...base, purchaseType: "bottom", bottomSize: "L" }]);
+    const [set] = prepareOrderItems([{ ...base, purchaseType: "set", topSize: "S", bottomSize: "XL" }]);
+    const stockOf = (part, size) =>
+      harness.inventory[0][`${part}Stock`].find((entry) => entry.size === size).stock;
+
+    await harness.service.createOrderWithInventoryReservation({ ...makeOrder(), items: [top] });
+    assert.equal(stockOf("top", "M"), 49);
+    assert.equal(stockOf("bottom", "M"), 50);
+
+    await harness.service.createOrderWithInventoryReservation({ ...makeOrder(), items: [bottom] });
+    assert.equal(stockOf("top", "L"), 50);
+    assert.equal(stockOf("bottom", "L"), 49);
+
+    await harness.service.createOrderWithInventoryReservation({ ...makeOrder(), items: [set] });
+    assert.equal(stockOf("top", "S"), 49);
+    assert.equal(stockOf("bottom", "XL"), 49);
+    assert.equal(stockOf("top", "XL"), 50);
+    assert.equal(stockOf("bottom", "S"), 50);
+  }
+});
+
+test("Athletic Top, Bottom and Set prices are unchanged", () => {
+  const prepareOrderItems = loadPrepareOrderItems();
+  const black = products.find((item) => item.id === "2-black");
+  assert.ok(black);
+  const base = { productId: black.id, color: "Black", quantity: 1, topSize: "M", bottomSize: "M" };
+  const price = (purchaseType) =>
+    prepareOrderItems([{ ...base, purchaseType }])[0].basePrice;
+  assert.equal(price("top"), 949);
+  assert.equal(price("bottom"), 950);
+  assert.equal(price("set"), 1999);
 });
 
 test("atomic stock condition prevents negative inventory and rolls back partial variant deductions", async () => {

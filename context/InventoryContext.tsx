@@ -51,6 +51,8 @@ function isInventoryRecord(
   );
 }
 
+const INVENTORY_FETCH_RETRIES = 2;
+
 const InventoryContext =
   createContext<InventoryState>({
     status: "loading",
@@ -70,53 +72,72 @@ export default function InventoryProvider({
 
   useEffect(() => {
     let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-    fetch("/api/inventory", {
-      cache: "no-store",
-    })
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error(
-            `Inventory request failed (${response.status}).`,
-          );
-        }
-
-        const payload: unknown = await response.json();
-
-        if (
-          !payload ||
-          typeof payload !== "object" ||
-          !("success" in payload) ||
-          payload.success !== true ||
-          !("inventory" in payload) ||
-          !Array.isArray(payload.inventory) ||
-          !payload.inventory.every(isInventoryRecord)
-        ) {
-          throw new Error("Inventory response was invalid.");
-        }
-
-        return payload.inventory;
+    const load = (attempt: number) => {
+      fetch("/api/inventory", {
+        cache: "no-store",
       })
-      .then((inventory) => {
-        if (active) {
-          setState({
-            status: "ready",
-            inventory,
-          });
-        }
-      })
-      .catch((error: unknown) => {
-        console.error("[INVENTORY_CLIENT_FETCH_ERROR]", error);
-        if (active) {
+        .then(async (response) => {
+          if (!response.ok) {
+            throw new Error(
+              `Inventory request failed (${response.status}).`,
+            );
+          }
+
+          const payload: unknown = await response.json();
+
+          if (
+            !payload ||
+            typeof payload !== "object" ||
+            !("success" in payload) ||
+            payload.success !== true ||
+            !("inventory" in payload) ||
+            !Array.isArray(payload.inventory) ||
+            !payload.inventory.every(isInventoryRecord)
+          ) {
+            throw new Error("Inventory response was invalid.");
+          }
+
+          return payload.inventory;
+        })
+        .then((inventory) => {
+          if (active) {
+            setState({
+              status: "ready",
+              inventory,
+            });
+          }
+        })
+        .catch((error: unknown) => {
+          console.error("[INVENTORY_CLIENT_FETCH_ERROR]", error);
+          if (!active) {
+            return;
+          }
+
+          // A transient database/network failure must not leave every size out of stock.
+          if (attempt < INVENTORY_FETCH_RETRIES) {
+            timer = setTimeout(
+              () => load(attempt + 1),
+              1500 * (attempt + 1),
+            );
+            return;
+          }
+
           setState({
             status: "error",
             inventory: [],
           });
-        }
-      });
+        });
+    };
+
+    load(0);
 
     return () => {
       active = false;
+      if (timer) {
+        clearTimeout(timer);
+      }
     };
   }, []);
 

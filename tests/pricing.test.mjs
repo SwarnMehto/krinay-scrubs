@@ -18,7 +18,11 @@ import {
   getProductSizeSurcharge,
   getScrubSizeSurcharge,
 } from "../lib/size-pricing.ts";
-import { getScrubSetBasePrice } from "../lib/scrub-pricing.ts";
+import {
+  getClassicScrubPartPrice,
+  getScrubSetBasePrice,
+  isClassicScrub,
+} from "../lib/scrub-pricing.ts";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -93,7 +97,11 @@ test("order pricing uses the new athletic set price without changing separate pi
   const mocks = {
     "@/data/products": { products },
     "@/lib/size-pricing": { getProductSizeSurcharge },
-    "@/lib/scrub-pricing": { getScrubSetBasePrice },
+    "@/lib/scrub-pricing": {
+      getClassicScrubPartPrice,
+      getScrubSetBasePrice,
+      isClassicScrub,
+    },
   };
   runInThisContext(
     `(function(require, module, exports) { ${routeCode}\n exports.prepareOrderItems = prepareOrderItems; })`,

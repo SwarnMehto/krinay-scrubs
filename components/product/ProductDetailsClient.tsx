@@ -16,7 +16,11 @@ import {
   getProductSizeSurcharge,
   SCRUB_SIZE_SURCHARGE,
 } from "@/lib/size-pricing";
-import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
+import {
+  getClassicScrubPartPrice,
+  getScrubSetBasePrice,
+  isClassicScrub,
+} from "@/lib/scrub-pricing";
 import {
 
   useRouter,
@@ -774,6 +778,20 @@ scrubColours.includes(requestedColour)
     }
 
     const normalizedColor = color.trim().toLowerCase();
+
+    if (isClassicScrub(product)) {
+
+      return {
+
+        setPrice: getClassicScrubPartPrice(product, "set"),
+
+        topPrice: getClassicScrubPartPrice(product, "top"),
+
+        bottomPrice: getClassicScrubPartPrice(product, "bottom"),
+
+      };
+
+    }
 
     if (normalizedColor === "royal blue") {
       return {
@@ -2722,7 +2740,7 @@ scrubColours.includes(requestedColour)
             {product.productType === "scrub" && (
               <p className="mt-3 text-sm font-semibold text-slate-600">
                 {product.style === "v-neck" || product.style === "classic"
-                  ? "XXL & XXXL: ₹1,199"
+                  ? "XXL & XXXL: +₹100"
                   : `XXL & Above: +₹${SCRUB_SIZE_SURCHARGE.toLocaleString("en-IN")}`}
               </p>
             )}

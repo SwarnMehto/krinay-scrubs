@@ -30,7 +30,7 @@ export default function HomeHero() {
       horizontalOffset: 0.01649,
       imageAlt: "Premium medical scrubs for healthcare professionals",
       badge: "Brand New",
-      headline: "Scrubs That Work As Hard As You Do",
+      headline: "For Warriors Like You",
       description:
         "Discover premium medical scrubs designed for comfort, confidence and everyday performance throughout demanding healthcare shifts.",
       ctaText: "Explore Collection",

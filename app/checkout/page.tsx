@@ -60,7 +60,11 @@ import {
 import { calculateOrderCharges } from "@/lib/shipping";
 import { clearCheckoutAttempt, getCheckoutAttemptKey } from "@/lib/checkout-session";
 import { getProductSizeSurcharge } from "@/lib/size-pricing";
-import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
+import {
+  getClassicScrubPartPrice,
+  getScrubSetBasePrice,
+  isClassicScrub,
+} from "@/lib/scrub-pricing";
 import { trackEvent } from "@/lib/fbpixel";
 
 import { loadRazorpayScript } from "@/lib/loadRazorpay";
@@ -592,9 +596,29 @@ export default function CheckoutPage() {
 
     };
 
-    const colorPrice = product.purchaseOptions
+    const colorPrice = product.purchaseOptions && !isClassicScrub(product)
       ? scrubPrices[normalizeColor(item.color)]
       : undefined;
+
+    if (isClassicScrub(product) && product.purchaseOptions) {
+      const purchaseType = item.purchaseType || "set";
+      const selectedSizes =
+        purchaseType === "set"
+          ? [item.topSize, item.bottomSize]
+          : purchaseType === "top"
+            ? [item.topSize || item.size]
+            : [item.bottomSize || item.size];
+
+      return (
+        getClassicScrubPartPrice(product, purchaseType) +
+        getProductSizeSurcharge(
+          product.productType,
+          product.style,
+          ...selectedSizes,
+        ) +
+        (item.embroidery?.enabled ? item.embroidery.price ?? 0 : 0)
+      );
+    }
 
     if (colorPrice) {
 

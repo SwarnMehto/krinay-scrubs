@@ -22,7 +22,11 @@ import { calculateOrderCharges } from "@/lib/shipping";
 import { calculateCouponDiscount } from "@/lib/coupon";
 import { assertValidApronEmbroidery } from "@/lib/is-apron-product";
 import { getProductSizeSurcharge } from "@/lib/size-pricing";
-import { getScrubSetBasePrice } from "@/lib/scrub-pricing";
+import {
+  getClassicScrubPartPrice,
+  getScrubSetBasePrice,
+  isClassicScrub,
+} from "@/lib/scrub-pricing";
 import {
   COMING_SOON_PURCHASE_MESSAGE,
   isProductComingSoon,
@@ -841,13 +845,18 @@ function prepareOrderItems(
 
         const colorPrice =
           product.productType === "scrub" &&
-          product.purchaseOptions
+          product.purchaseOptions &&
+          !isClassicScrub(product)
             ? SCRUB_COLOR_PRICES[requestedColor]
             : undefined;
 
         const catalogBasePrice =
 
-          colorPrice
+          isClassicScrub(product)
+
+            ? getClassicScrubPartPrice(product, purchaseType)
+
+            : colorPrice
 
             ? purchaseType === "top"
 

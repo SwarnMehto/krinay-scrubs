@@ -113,6 +113,13 @@ const CLASSIC_V_NECK_PRODUCTS: Product[] =
       `${gender}:${colour}`,
     );
     const price = isComingSoon ? 999 : 1099;
+    const sizes = isComingSoon
+      ? gender === "Women"
+        ? ["XS", "S", "M", "L", "XL", "XXL"]
+        : ["S", "M", "L", "XL", "XXL"]
+      : gender === "Women"
+        ? ["XS", "S", "M", "L", "XL", "XXL", "XXXL"]
+        : ["S", "M", "L", "XL", "XXL", "XXXL"];
 
     return {
       id: `classic-v-neck-${genderSlug}-${colourSlug}`,
@@ -127,17 +134,19 @@ const CLASSIC_V_NECK_PRODUCTS: Product[] =
       setPrice: price,
       setOriginalPrice: 1599,
       discountPercent: isComingSoon ? 38 : 31,
-      purchaseOptions: false,
+      purchaseOptions: !isComingSoon,
+      ...(!isComingSoon && {
+        topPrice: 500,
+        topOriginalPrice: 500,
+        bottomPrice: 599,
+        bottomOriginalPrice: 599,
+        topSizes: sizes,
+        bottomSizes: sizes,
+      }),
       rating: 0,
       reviewCount: 0,
       colors: [colour],
-      sizes: isComingSoon
-        ? gender === "Women"
-          ? ["XS", "S", "M", "L", "XL", "XXL"]
-          : ["S", "M", "L", "XL", "XXL"]
-        : gender === "Women"
-          ? ["XS", "S", "M", "L", "XL", "XXL", "XXXL"]
-          : ["S", "M", "L", "XL", "XXL", "XXXL"],
+      sizes,
       badge: isComingSoon ? "Coming Soon" : "New",
       image,
       images: productImages,
@@ -145,7 +154,7 @@ const CLASSIC_V_NECK_PRODUCTS: Product[] =
         [colour]: productImages,
       },
       inStock: !isComingSoon,
-      stock: 30,
+      stock: 50,
       isNewArrival: !isComingSoon,
       isBestseller: false,
       featuredRank: 60 + genderIndex * 5 + colourIndex,
